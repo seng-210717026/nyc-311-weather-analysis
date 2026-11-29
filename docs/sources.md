@@ -2,7 +2,7 @@
 
 This document records the provenance, scope, access method, and known limitations of the two data sources used in the NYC 311 Service Requests and Weather Analysis project.
 
-**Last updated:** 2026-10-23 (source data verified on 2026-10-11; M2 database checks performed on 2026-10-23)
+**Last updated:** 2026-11-29 (source data verified on 2026-10-11; M2 database checks performed on 2026-10-23)
 
 ## Source 1: NYC 311 Service Requests
 
@@ -12,15 +12,16 @@ This document records the provenance, scope, access method, and known limitation
 - **api_url:** <https://data.cityofnewyork.us/resource/erm2-nwe9.json>
 - **access_method:** Public Socrata JSON REST API; no API key is currently configured for this project.
 - **retrieval_script:** `src/ingest_nyc311.py` (also run by the pipeline entry point `src/ingest.py`).
-- **retrieval_parameters:** `$where` on `created_date` (half-open range: start date at 00:00:00 up to, but not including, the day after the end date); `$order` by `created_date ASC, unique_key ASC`; `$limit` equal to the configured page size; no complaint-type filter.
-- **page_size:** Mixed. The script default is 1,000 and `.env.example` sets 20,000. The 263 raw files hold 45 × 1,000, 26 × 5,000, 5 × 10,000 and 186 × 20,000 records, plus one final partial file of 8,178 records (total 3,953,178; checked 2026-10-13). The page size is not part of the checkpoint configuration and was therefore changed between runs; the exact run history was not recorded. Page size affects only how records are split across files, not which records are retrieved.
+- **retrieval_parameters (M1 historical):** `$where` on `created_date` (half-open range: start date at 00:00:00 up to, but not including, the day after the end date); `$order` by `created_date ASC, unique_key ASC`; `$limit` equal to the configured page size; no complaint-type filter.
+- **M5 retrieval_parameters:** `$where` filters `:updated_at` between the successful watermark minus 24 hours and the shared UTC `run_time`, inclusive, with `created_date >= START_DATE`; `$order` by `:updated_at ASC, unique_key ASC`; page size 20,000; maximum 1,500,000 records per invocation; optional complaint-type filter.
+- **page_size:** Mixed. The M1 script default was 1,000; the current M5 ingestion default and `.env.example` value are 20,000. The 263 raw files hold 45 × 1,000, 26 × 5,000, 5 × 10,000 and 186 × 20,000 records, plus one final partial file of 8,178 records (total 3,953,178; checked 2026-10-13). The page size is not part of the checkpoint configuration. The retained files show that different page sizes were used across runs, but the exact run history was not recorded. Page size affects only how records are split across files, not which records are retrieved.
 - **licence:** A dataset-specific redistribution licence has not been confirmed for this project.
 - **terms_notes:** The dataset is publicly accessible and updated over time. Review the current dataset and portal terms before redistributing raw records. Raw source files are kept outside the public repository because of their size and while applicable redistribution permissions remain unconfirmed. Preserve retrieval metadata and source URLs for provenance.
 - **update_cadence:** The dataset is updated daily.
 - **requested_coverage:** `created_date` from 2025-10-12 through 2026-10-11, inclusive.
 - **observed_coverage:** Earliest observed `created_date`: `2025-10-12T00:00:00.000`. Latest observed `created_date`: `2026-10-10T03:03:53.000`.
 - **final_records_saved:** 3,953,178 records.
-- **raw_json_page_files:** 263 files, saved under `data/raw/nyc311/`. A cursor checkpoint file (`.cursor_checkpoint.json`) is kept in the same directory.
+- **raw_json_page_files:** 263 files, saved under `data/raw/nyc311/`. A cursor checkpoint file (`.cursor_checkpoint.json`) was kept in the same directory during M1; the M5 watermark and checkpoint are stored in `data/state/`.
 - **api_count_query:** The API count query returned 3,953,178 records at validation time, matching the local record count.
 - **validation_status:** The local audit found 3,953,178 unique `unique_key` values, zero duplicate keys, zero records missing `unique_key`, and zero unreadable or invalid JSON files. These checks were run as local verification steps on 2026-10-11 and are not part of a repository script.
 - **record_meaning:** One record represents one NYC 311 service request. The field `unique_key` identifies a request. Individual JSON objects may omit fields whose values are null, and the published schema may change over time.
@@ -31,7 +32,7 @@ This document records the provenance, scope, access method, and known limitation
   - NYC Open Data is a live dataset, so record counts and field values may change after retrieval.
   - The requested interval contains millions of records. High-offset requests encountered read timeouts, and cursor-based pagination using `created_date` and `unique_key` was used to resume extraction.
   - The requested end date is the same day as the retrieval, and the latest observed record (2026-10-10 03:03:53) predates it. Because the source is updated daily, the last days of the snapshot should be treated as incomplete. This does not prove complete coverage of every hour or date earlier in the range either. A later milestone should define an analysis cut-off a few days before the retrieval date.
-  - If the checkpoint already points to the end of the range, re-running the script retrieves no new records and may save an empty page file. Check the raw directory after such a run.
+  - In the historical M1 cursor-based workflow, re-running the script after the checkpoint reached the end of the range could retrieve no new records and save an empty page file. This note applies to the legacy M1 workflow, not the M5 incremental refresh.
   - A crash between saving a raw page and writing the checkpoint could cause the same page to be downloaded twice on restart. No duplicates were found in the verified snapshot, but later stages should deduplicate on `unique_key`.
   - `created_date` carries no timezone offset. It is treated as New York local time, and ambiguous and nonexistent local hours around the daylight-saving-time transitions need an explicit rule in the join step.
   - Future count comparisons should record the query time and investigate any discrepancy.
@@ -44,8 +45,9 @@ This document records the provenance, scope, access method, and known limitation
 - **api_url:** <https://archive-api.open-meteo.com/v1/archive>
 - **access_method:** Public HTTP GET API; query parameters specify coordinates, dates, and hourly variables.
 - **data_nature:** The historical archive is based on gridded model/reanalysis data, so the hourly values are modelled estimates for each coordinate point, not direct station measurements.
-- **retrieval_script:** `src/ingest_weather.py` (also run by the pipeline entry point `src/ingest.py`). Derived files are produced by `src/process_weather.py`.
-- **retrieval_parameters:** One request for all five points; `timezone=America/New_York`; `timeformat=unixtime`; temperature in °C, wind speed in km/h, precipitation in mm; hourly variables `temperature_2m`, `relative_humidity_2m`, `precipitation`, `weather_code`, `wind_speed_10m`, `wind_direction_10m`, `cloud_cover`.
+- **retrieval_script:** `src/ingest_weather.py` (also run by the pipeline entry point `src/ingest.py`). Derived files were produced by the legacy M1/M2 utility `src/process_weather.py`. It is not part of the M5 pipeline and expects the fixed M1 date range, so it is expected to exit with a date-coverage error on the extended M5 snapshot (not re-tested).
+- **retrieval_parameters (M1 historical):** One request for all five points; `timezone=America/New_York`; `timeformat=unixtime`; temperature in °C, wind speed in km/h, precipitation in mm; hourly variables `temperature_2m`, `relative_humidity_2m`, `precipitation`, `weather_code`, `wind_speed_10m`, `wind_direction_10m`, `cloud_cover`.
+- **M5 retrieval_parameters:** One archive request for all five borough points and seven hourly variables; `timezone=America/New_York`; `timeformat=unixtime`; request starts one local day before `START_DATE` as a boundary buffer and ends six New York local calendar days behind the shared UTC `run_time`. The raw response is preserved; `src/load.py` trims the preceding-day buffer before loading analytical observations.
 - **requested_points:** Bronx (40.8448, -73.8648); Brooklyn (40.6782, -73.9442); Manhattan (40.7831, -73.9712); Queens (40.7282, -73.7949); Staten Island (40.5795, -74.1502). The processing script assigns borough names to the response locations by their order, matching the order of the request.
 - **licence:** Creative Commons Attribution 4.0 International (CC BY 4.0).
 - **terms_notes:** Attribute Open-Meteo, link to the applicable CC BY 4.0 licence, and indicate changes when distributing adapted data. Suggested attribution: "Weather data by Open-Meteo.com." Review current provider terms for uses beyond this academic project.
@@ -69,7 +71,7 @@ This document records the provenance, scope, access method, and known limitation
   - The historical archive is based on gridded model data, and the five points are only a few kilometres apart. M2 later compared the saved series: temperature Pearson correlations ranged from 0.995132 to 0.998818, and precipitation correlations ranged from 0.606599 to 0.828007. No pair had an exactly identical temperature or precipitation series. See Section 9 of the README for interpretation limits.
   - The hourly values are modelled estimates, not direct station measurements.
   - The citywide daily summaries are estimates derived from the five selected points, not official citywide measurements.
-  - Values for the most recent days are preliminary and may be revised by the provider. The last hourly value (2026-10-11 23:00 local) lies after the snapshot time (2026-10-11T18:38Z), so the final hours cannot be settled historical values.  
+  - M1 snapshot: values for the most recent days were preliminary and may be revised by the provider. The M5 requests end six New York local days before the run time; this is a conservative setting intended to reduce exposure to preliminary values, and its effect has not been measured. The last hourly value (2026-10-11 23:00 local) lies after the snapshot time (2026-10-11T18:38Z), so the final hours cannot be settled historical values.
   - The processed output includes 25 local hourly values on 2025-11-02 and 23 on 2026-03-08 because of daylight-saving-time transitions.
   - The daily `weather_code_mode` column picks the first-encountered value when several codes tie; the mean wind direction is an unweighted circular mean.
   - Structural checks do not eliminate uncertainty in the underlying weather data.
@@ -82,7 +84,7 @@ The NYC 311 count query and local record count both returned 3,953,178 records a
 
 The NYC 311 JSON files and raw Open-Meteo responses are retained locally and excluded from Git, because of their size and while redistribution terms for the NYC 311 data remain unconfirmed. The weather CSV files are derived local outputs, also excluded from Git, and can be regenerated from the raw weather snapshot using `src/process_weather.py`.
 
-Future runs should record the UTC time of any count query, the completion time of each extraction, and the request parameters alongside the raw files.
+The original M1 verification did not retain the exact UTC time of the count query or the full extraction completion time. M5 records the shared pipeline run time and individual step start and finish times in `data/pipeline_log.db`, with wrapper output retained under `logs/`. However, a complete per-request parameter manifest is not stored alongside each raw file. Future source-count reconciliations should retain the exact UTC query time and query parameters.
 
 
 ## M2 Database Load and Validation
@@ -168,3 +170,38 @@ The following checks passed during local verification:
 The persistent database is excluded from Git through `.gitignore` and
 must be submitted separately where required. Raw NYC 311 JSON files and
 raw weather responses remain excluded from Git.
+
+
+## M5 Incremental Refresh and Scheduled Operations
+
+The original M1 extraction described above is retained as historical provenance for the initial snapshot. The M5 daily refresh path is different and should not be confused with that original `created_date`-based extraction.
+
+### NYC 311 daily refresh
+
+`src/ingest_nyc311.py` now queries the Socrata system field `:updated_at`, ordered by `:updated_at ASC, unique_key ASC`. It begins from the last successful watermark minus a 24-hour overlap and ends at the shared UTC pipeline run time.
+
+The default page size is 20,000, the maximum page size is 50,000, and each invocation is limited to 1,500,000 catch-up records. A persistent checkpoint allows the next run to resume an unfinished catch-up. The successful watermark advances only after the full query completes.
+
+The initial M5 watermark defaults to `2026-10-11T12:34:09.616565Z`, based on the earliest retained M1 raw-page retrieval timestamp. Watermark and checkpoint state are local runtime files under `data/state/`; they are excluded from Git.
+
+A routine sample of 80 raw files and 1,567,079 records (the 2026-11-25 through 2026-11-27 daily runs) was compared with the pipeline clock. The age of a returned record's `:updated_at` relative to the run time had a median of 16.947 hours and a maximum of 40.949 hours; 20,354 records (1.299%) were older than 24 hours and none exceeded 48 hours. These intervals reflect the source's once-daily update batch (about 02:33 UTC) and the 19:30 UTC run time, and the query window excludes older stamps by design, so they are not a measurement of publication latency and do not guarantee that late updates are always captured. See [`pipeline.md`](pipeline.md) for the minute-level analysis.
+
+`:updated_at` represents last modification, not a verified first-publication timestamp. The observed difference is a run-time-to-update interval relative to the source's `:updated_at` timestamp; it does not measure end-to-end retrieval latency or establish the source's true publication latency.
+
+A wider initial catch-up sample had much larger delays because it included older historical updates and is not representative of routine daily retrieval. See [`pipeline.md`](pipeline.md) for the complete sample details, limits, and caveats.
+
+### Open-Meteo daily refresh
+
+Each full pipeline run refreshes the five-point hourly weather snapshot. The required start date remains `2025-10-12`; the end date is six New York local calendar days behind the shared pipeline run time. The ingestion requests one preceding local day as a boundary buffer, then validates and trims the response. The loader selects the newest `*_weather_unix.json` snapshot by the UTC timestamp in its filename.
+
+### API access and retries
+
+Neither public endpoint requires an API key in this project. Both clients use a 120-second default request timeout and at most five attempts. Network errors, HTTP 429, and HTTP 5xx responses are retried with exponential backoff. HTTP 401 and 403 responses fail immediately.
+
+The M5 access-denied drill uses mocked HTTP 403 responses; it is not a real wrong-key test because neither public API requires a key.
+
+### Scheduled run provenance
+
+The Windows Task Scheduler task `NYC311-M5-Daily` runs the WSL wrapper daily at 22:30 Europe/Istanbul. A sanitized export template is stored at [`../ops/task_scheduler.xml`](../ops/task_scheduler.xml). Replace its Windows SID and WSL username placeholders before importing it.
+
+The runner, separate pipeline run log, lock behavior, monitor checks, and failure evidence are described in [`pipeline.md`](pipeline.md).

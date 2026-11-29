@@ -1,0 +1,11 @@
+M5 MONITOR PASS/ALARM TESTS
+===========================
+All tests used temporary SQLite databases.
+The production analytical database and pipeline log were not used.
+
+PASS: Last successful scheduled run PASS and ALARM
+PASS: Scheduled run gaps PASS and ALARM
+PASS: Weather completeness PASS and ALARM
+PASS: Weather freshness PASS and ALARM
+PASS: Monitor CLI returns 0 when all checks pass
+PASS: Monitor CLI returns 1 when checks alarm

@@ -1,0 +1,14 @@
+M5 STEP FAILURE AND DATABASE ROLLBACK DRILL
+===========================================
+An isolated synthetic loader performed an SQLite UPDATE,
+then terminated before COMMIT. SQLite recovered the database
+without applying the uncommitted change.
+
+The real pipeline runner used a temporary project and database.
+Production database, raw files and watermark were not used.
+
+PASS: Child exit code preserved (21)
+PASS: Database value unchanged after process crash
+PASS: Later pipeline steps not executed
+PASS: Only failed load step logged
+PASS: Lock removed

@@ -248,7 +248,14 @@ def run_one_test(label, expected_marker, mutation, temp_dir):
     mutation(db_path)
 
     result = subprocess.run(
-        [sys.executable, str(VALIDATOR), "--db", str(db_path)],
+        [
+            sys.executable,
+            str(VALIDATOR),
+            "--db",
+            str(db_path),
+            "--run-time",
+            "2026-11-28T17:00:00Z",
+        ],
         cwd=ROOT,
         capture_output=True,
         text=True,

@@ -2,27 +2,42 @@
 
 from __future__ import annotations
 
+import argparse
+import os
 import sqlite3
+import statistics
 import sys
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT / "src"))
 
-from db import DEFAULT_DB_PATH
+from db import DEFAULT_DB_PATH, connect
 from clean_config import (
     PRECIPITATION_UPPER_FENCE_MM,
     WIND_SPEED_UPPER_FENCE_KMH,
 )
 
-# A borough with more than this share of missing coordinates gets a WARN.
-# This is an analytical usability alert, not a rule for deleting records.
+# Named boroughs above this missing-coordinate share receive a WARN.
+# UNSPECIFIED is reported separately because it has no representative
+# borough weather point and is not comparable to the five named boroughs.
 MISSING_COORDINATE_WARN_THRESHOLD = 0.10
 
-# A snapshot older than this many days gets a freshness WARN.
+# A named borough whose latest request date is older than this many
+# days relative to the shared pipeline clock receives a freshness WARN.
 MAX_SOURCE_AGE_DAYS = 7
+
+# Volume baseline: inspect the seven latest successful positive loads.
+# Three observations are required before a median is considered useful.
+VOLUME_HISTORY_RUNS = 7
+VOLUME_MIN_HISTORY_RUNS = 3
+
+# A load at least ten times the typical volume receives a WARN.
+VOLUME_SPIKE_MULTIPLIER = 10
+
+PIPELINE_LOG_DB_PATH = PROJECT_ROOT / "data" / "pipeline_log.db"
 
 WMO_CODES = {
     0, 1, 2, 3, 45, 48,
@@ -378,9 +393,20 @@ def check_missing_coordinates_by_borough(con):
     """).fetchall()
 
     warnings = []
+    unspecified_detail = None
+    named_borough_count = 0
 
     for borough, total, missing in rows:
         share = missing / total if total else 0
+
+        if borough.upper() == "UNSPECIFIED":
+            unspecified_detail = (
+                f"UNSPECIFIED={share:.2%} "
+                f"({missing:,}/{total:,} missing coordinates)"
+            )
+            continue
+
+        named_borough_count += 1
 
         if share > MISSING_COORDINATE_WARN_THRESHOLD:
             warnings.append(
@@ -394,13 +420,44 @@ def check_missing_coordinates_by_borough(con):
             + "; ".join(warnings)
         )
 
-    return "PASS", (
-        f"all boroughs are at or below "
+    detail = (
+        f"all {named_borough_count} named borough(s) are at or below "
         f"{MISSING_COORDINATE_WARN_THRESHOLD:.0%} missing coordinates"
     )
 
+    if unspecified_detail:
+        detail += (
+            f"; {unspecified_detail}; excluded from the borough threshold "
+            "because UNSPECIFIED has no representative weather point"
+        )
 
-def check_coverage_freshness(con):
+    return "PASS", detail
+
+def parse_run_time(value):
+    """Parse the shared, timezone-aware pipeline clock."""
+    if not value:
+        raise ValueError(
+            "--run-time or PIPELINE_RUN_TIME must be supplied."
+        )
+
+    try:
+        parsed = datetime.fromisoformat(
+            value.replace("Z", "+00:00")
+        )
+    except ValueError as exc:
+        raise ValueError(
+            f"Invalid pipeline run time: {value}"
+        ) from exc
+
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        raise ValueError(
+            "Pipeline run time must include a timezone."
+        )
+
+    return parsed.astimezone(timezone.utc)
+
+
+def check_coverage_freshness(con, run_time):
     rows = con.execute("""
         SELECT
             b.borough_name,
@@ -414,7 +471,9 @@ def check_coverage_freshness(con):
     if not rows:
         return "STOP", "no borough has service-request coverage"
 
-    today = datetime.now(ZoneInfo("America/New_York")).date()
+    today = run_time.astimezone(
+        ZoneInfo("America/New_York")
+    ).date()
     warnings = []
     summaries = []
 
@@ -470,30 +529,147 @@ def check_project_specific_issues(con):
     )
 
     if unspecified or unresolved_created or due_share > 0.95:
-        return "WARN", (
+        return "INFO", (
             details
-            + "; these records/fields limit borough-hour weather joins "
-              "or due-date analysis"
+            + "; expected source-data limitations, not a pipeline failure "
+              "or a new regression; see docs/cleaning_report.md"
         )
 
     return "PASS", details
 
 
-def live_checks(con):
+def check_load_volume(
+    run_id=None,
+    log_db_path=PIPELINE_LOG_DB_PATH,
+):
+    """Compare this run's inserted fact rows with recent successful loads."""
+    run_id = run_id or os.environ.get("PIPELINE_RUN_ID")
+
+    if not run_id:
+        return "STOP", (
+            "PIPELINE_RUN_ID is missing; the current load cannot be identified"
+        )
+
+    log_path = Path(log_db_path)
+
+    if not log_path.is_file():
+        return "STOP", (
+            f"pipeline run log does not exist: {log_path}"
+        )
+
+    log_con = None
+
+    try:
+        log_con = connect(log_path, readonly=True)
+
+        current = log_con.execute(
+            """
+            SELECT exit_code, rows_added, started_at
+            FROM pipeline_run
+            WHERE run_id = ? AND step = ?
+            """,
+            (run_id, "src/load.py"),
+        ).fetchone()
+
+        if current is None:
+            return "STOP", (
+                f"no Load record exists for pipeline run {run_id}"
+            )
+
+        exit_code = current["exit_code"]
+        current_rows = current["rows_added"]
+        current_started_at = current["started_at"]
+
+        if exit_code != 0:
+            return "STOP", (
+                f"Load step for run {run_id} has exit code {exit_code}"
+            )
+
+        if current_rows is None or current_rows < 0:
+            return "STOP", (
+                f"Load step for run {run_id} has no valid rows_added metric"
+            )
+
+        current_rows = int(current_rows)
+
+        # Zero is explicitly a WARN, even before a historical baseline exists.
+        if current_rows == 0:
+            return "WARN", (
+                "rows_added=0; no new service-request or weather fact rows "
+                "were inserted during this run"
+            )
+
+        history_rows = log_con.execute(
+            """
+            SELECT rows_added
+            FROM pipeline_run
+            WHERE step = ?
+              AND exit_code = 0
+              AND rows_added > 0
+              AND run_id != ?
+              AND finished_at < ?
+            ORDER BY finished_at DESC
+            LIMIT ?
+            """,
+            (
+                "src/load.py",
+                run_id,
+                current_started_at,
+                VOLUME_HISTORY_RUNS,
+            ),
+        ).fetchall()
+
+        history = [int(row["rows_added"]) for row in history_rows]
+
+    except (sqlite3.Error, OSError) as exc:
+        return "STOP", f"could not read pipeline volume history: {exc}"
+
+    finally:
+        if log_con is not None:
+            log_con.close()
+
+    if len(history) < VOLUME_MIN_HISTORY_RUNS:
+        return "INFO", (
+            f"rows_added={current_rows:,}; only {len(history)} prior "
+            f"successful positive load(s); at least "
+            f"{VOLUME_MIN_HISTORY_RUNS} are needed for a volume baseline"
+        )
+
+    typical = statistics.median(history)
+    spike_threshold = typical * VOLUME_SPIKE_MULTIPLIER
+
+    detail = (
+        f"rows_added={current_rows:,}; "
+        f"typical median={typical:,.1f} from {len(history)} prior "
+        f"successful positive load(s); "
+        f"spike threshold={spike_threshold:,.1f}"
+    )
+
+    if current_rows >= spike_threshold:
+        return "WARN", (
+            detail + "; current volume is at least "
+            f"{VOLUME_SPIKE_MULTIPLIER}x the typical load"
+        )
+
+    return "PASS", detail
+
+
+def live_checks(con, run_time):
     return [
+        ("STOP", "Pipeline load volume measurement", check_load_volume()),
         ("STOP", "Service-request row count", check_service_request_row_count(con)),
         ("STOP", "Weather-observation row count", check_weather_row_count(con)),
         ("STOP", "Foreign-key integrity", check_foreign_keys(con)),
         ("STOP", "Service-request cleaned values", check_service_request_values(con)),
         ("STOP", "Weather cleaned values", check_weather_values(con)),
         ("WARN", "Coordinate missingness by borough", check_missing_coordinates_by_borough(con)),
-        ("WARN", "Coverage freshness", check_coverage_freshness(con)),
-        ("WARN", "Project-specific data limitations", check_project_specific_issues(con)),
+        ("WARN", "Coverage freshness", check_coverage_freshness(con, run_time)),
+        ("INFO", "Project-specific data limitations", check_project_specific_issues(con)),
     ]
 
 
 def expect_stop(label, setup_sql, checker):
-    con = sqlite3.connect(":memory:")
+    con = connect(":memory:")
     con.execute("PRAGMA foreign_keys = ON")
 
     try:
@@ -654,25 +830,26 @@ def run_self_tests():
     print("\nALL STOP-CHECK SELF-TESTS PASSED")
 
 
-def run_live_validation(db_path=DEFAULT_DB_PATH):
+def run_live_validation(db_path=DEFAULT_DB_PATH, run_time=None):
     db_path = Path(db_path)
+
+    if run_time is None:
+        raise ValueError("A shared pipeline run time is required.")
 
     if not db_path.is_file():
         raise FileNotFoundError(
             f"Database not found: {db_path}"
         )
 
-    # Read-only URI prevents accidental changes during validation.
-    uri = db_path.resolve().as_uri() + "?mode=ro"
-    con = sqlite3.connect(uri, uri=True)
-    con.execute("PRAGMA foreign_keys = ON")
+    # Shared connection helper enforces existence and read-only access.
+    con = connect(db_path, readonly=True)
 
     try:
         print("M3 DATA QUALITY VALIDATION")
         print(f"Database: {db_path}")
         print("-" * 75)
 
-        results = live_checks(con)
+        results = live_checks(con, run_time)
         stop_failures = 0
         warning_count = 0
 
@@ -701,21 +878,48 @@ def run_live_validation(db_path=DEFAULT_DB_PATH):
         con.close()
 
 
+def main(argv=None):
+    parser = argparse.ArgumentParser(
+        description="Read-only M3/M5 data-quality validation."
+    )
+    parser.add_argument(
+        "--self-test",
+        action="store_true",
+        help="Run the synthetic STOP-check tests.",
+    )
+    parser.add_argument(
+        "--db",
+        type=Path,
+        default=DEFAULT_DB_PATH,
+        help="SQLite database path.",
+    )
+    parser.add_argument(
+        "--run-time",
+        default=os.environ.get("PIPELINE_RUN_TIME"),
+        help="Shared timezone-aware ISO 8601 pipeline timestamp.",
+    )
+
+    args = parser.parse_args(argv)
+
+    if args.self_test:
+        run_self_tests()
+        return 0
+
+    try:
+        run_time = parse_run_time(args.run_time)
+    except ValueError as exc:
+        print(f"VALIDATION ERROR: {exc}", file=sys.stderr)
+        return 2
+
+    return run_live_validation(
+        db_path=args.db,
+        run_time=run_time,
+    )
+
+
 if __name__ == "__main__":
     try:
-        if len(sys.argv) == 2 and sys.argv[1] == "--self-test":
-            run_self_tests()
-            sys.exit(0)
-
-        if len(sys.argv) == 3 and sys.argv[1] == "--db":
-            sys.exit(run_live_validation(Path(sys.argv[2])))
-
-        if len(sys.argv) > 1:
-            print("Usage: python3 src/validate.py [--self-test] [--db PATH]")
-            sys.exit(2)
-
-        sys.exit(run_live_validation())
-
+        sys.exit(main())
     except Exception as exc:
         print(f"VALIDATION ERROR: {exc}", file=sys.stderr)
         sys.exit(1)

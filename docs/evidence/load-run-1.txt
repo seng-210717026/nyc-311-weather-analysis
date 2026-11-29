@@ -1,6 +1,6 @@
 
 ========== DATA LOAD SUMMARY ==========
-Database: /home/seymanur/projects/nyc-311-weather-analysis/data/nyc311_weather.db
+Database: /home/USER_REDACTED/projects/nyc-311-weather-analysis/data/nyc311_weather.db
 NYC JSON files discovered: 263
 NYC JSON files read: 263
 NYC records seen: 3,953,178

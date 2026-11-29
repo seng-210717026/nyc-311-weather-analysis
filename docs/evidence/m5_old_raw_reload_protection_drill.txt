@@ -1,0 +1,12 @@
+M5 OLD RAW FILE RELOAD PROTECTION DRILL
+=======================================
+The production src/load.py was executed twice against an isolated DB.
+Run 1 loaded a synthetic CLOSED record retrieved at 2026-11-27 12:00 UTC.
+Run 2 supplied only an older OPEN version retrieved at 2026-11-26 12:00 UTC.
+
+PASS: Newer record was loaded first
+PASS: Older raw file was reloaded in a separate loader run
+PASS: Newer CLOSED record and retrieved_at were preserved
+
+All raw fixtures and the SQLite database were temporary.
+Production database, raw archive and watermark were not used.

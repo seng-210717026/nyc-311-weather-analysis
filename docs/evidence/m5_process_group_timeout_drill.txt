@@ -1,0 +1,13 @@
+M5 PROCESS-GROUP TIMEOUT DRILL
+==============================
+An isolated temporary runner used a one-second load timeout.
+The synthetic loader spawned a grandchild process that ignored SIGTERM.
+
+PASS: Runner returned exit code 124
+PASS: Timed-out loader process was terminated
+PASS: Grandchild ignoring SIGTERM was terminated with SIGKILL
+PASS: Only the failed load step was logged
+PASS: Later steps were not executed
+PASS: Pipeline lock was removed
+
+The production database, raw archive and watermark were not used.

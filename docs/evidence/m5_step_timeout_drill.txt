@@ -1,0 +1,12 @@
+M5 STEP TIMEOUT FAILURE DRILL
+=============================
+An isolated temporary project was used.
+Only the copied runner's load timeout was reduced to 1 second.
+The synthetic loader attempted to sleep for 10 seconds.
+
+PASS: Runner terminated the timed-out step
+PASS: Exit code 124 returned and logged
+PASS: Later steps were not executed
+PASS: Lock was removed
+
+The production timeout configuration and project files were unchanged.

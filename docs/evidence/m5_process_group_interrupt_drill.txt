@@ -1,0 +1,13 @@
+M5 PROCESS-GROUP INTERRUPTION DRILL
+===================================
+A runner received SIGTERM while its synthetic loader was active.
+The loader spawned a grandchild that ignored SIGTERM.
+
+PASS: SIGTERM produced exit code 143
+PASS: Active loader process group was terminated
+PASS: Grandchild ignoring SIGTERM was terminated
+PASS: Interrupted load step was recorded in pipeline_run
+PASS: Later steps were not executed
+PASS: Pipeline lock was removed
+
+All processes and databases were isolated in a temporary directory.

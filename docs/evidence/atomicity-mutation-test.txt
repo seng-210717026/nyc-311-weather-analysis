@@ -18,13 +18,13 @@ PASS: Missing natural key is quarantined
 PASS: Idempotence (row counts and contents unchanged on second load)
 PASS: Injected weather value raises the expected LoadError
 Traceback (most recent call last):
-  File "/home/seymanur/projects/nyc-311-weather-analysis/src/checks.py", line 587, in <module>
+  File "/home/USER_REDACTED/projects/nyc-311-weather-analysis/src/checks.py", line 587, in <module>
     run_checks()
     ~~~~~~~~~~^^
-  File "/home/seymanur/projects/nyc-311-weather-analysis/src/checks.py", line 582, in run_checks
+  File "/home/USER_REDACTED/projects/nyc-311-weather-analysis/src/checks.py", line 582, in run_checks
     run_loader_checks()
     ~~~~~~~~~~~~~~~~~^^
-  File "/home/seymanur/projects/nyc-311-weather-analysis/src/checks.py", line 554, in run_loader_checks
+  File "/home/USER_REDACTED/projects/nyc-311-weather-analysis/src/checks.py", line 554, in run_loader_checks
     require(
     ~~~~~~~^
         before_failure == after_failure,
@@ -33,6 +33,6 @@ Traceback (most recent call last):
         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
     )
     ^
-  File "/home/seymanur/projects/nyc-311-weather-analysis/src/checks.py", line 25, in require
+  File "/home/USER_REDACTED/projects/nyc-311-weather-analysis/src/checks.py", line 25, in require
     raise AssertionError(message)
 AssertionError: Table row counts or contents changed after a failed load; atomicity failed.

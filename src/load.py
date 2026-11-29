@@ -28,7 +28,6 @@ NY_TZ = ZoneInfo("America/New_York")
 UTC = timezone.utc
 
 START_DATE = date(2025, 10, 12)
-END_DATE = date(2026, 10, 11)
 
 BOROUGHS = [
     ("Bronx", 40.8448, -73.8648),
@@ -1142,10 +1141,10 @@ def load_weather_file(
             f"Expected {len(BOROUGHS)} weather locations in {path.name}."
         )
 
-    expected_dates = {
-        (START_DATE + timedelta(days=day)).isoformat()
-        for day in range((END_DATE - START_DATE).days + 1)
-    }
+    # The selected raw snapshot may cover more than the original
+    # 365-day M1 period. Its actual end date is derived from the
+    # complete local-calendar coverage in the response.
+    expected_dates = None
 
     connection.execute(
         """
@@ -1213,10 +1212,9 @@ def load_weather_file(
             raise LoadError(f"Missing hourly data for {borough}.")
 
         times = hourly.get("time")
-        if not isinstance(times, list) or len(times) != 8760:
+        if not isinstance(times, list) or not times:
             raise LoadError(
-                f"{borough}: expected 8,760 timestamps, "
-                f"got {len(times) if isinstance(times, list) else 'invalid'}."
+                f"{borough}: hourly timestamps are missing or invalid."
             )
 
         for raw_name, _ in WEATHER_VARIABLES:
@@ -1230,6 +1228,36 @@ def load_weather_file(
             raise LoadError(
                 f"{borough}: timestamps must be integer Unix seconds."
             )
+
+        # The raw API response may include one preceding local day
+        # to recover an omitted first boundary hour. Keep the original
+        # JSON file unchanged, but exclude that buffer from analytical rows.
+        required_start_local = datetime(
+            START_DATE.year,
+            START_DATE.month,
+            START_DATE.day,
+            tzinfo=NY_TZ,
+        )
+        required_start_epoch = int(
+            required_start_local.astimezone(UTC).timestamp()
+        )
+
+        try:
+            trim_start_index = times.index(required_start_epoch)
+        except ValueError as exc:
+            raise LoadError(
+                f"{borough}: raw weather file does not contain the "
+                f"required {START_DATE} local-midnight timestamp."
+            ) from exc
+
+        original_times = times
+        trimmed_times = original_times[trim_start_index:]
+
+        for raw_name, _ in WEATHER_VARIABLES:
+            hourly[raw_name] = hourly[raw_name][trim_start_index:]
+
+        times = trimmed_times
+        hourly["time"] = times
 
         if len(set(times)) != len(times):
             raise LoadError(f"{borough}: duplicate weather timestamps.")
@@ -1247,17 +1275,54 @@ def load_weather_file(
                 f"{borough}: a timestamp is not aligned to a UTC hour."
             )
 
-        local_dates = {
-            datetime.fromtimestamp(timestamp, UTC)
-            .astimezone(NY_TZ)
-            .date()
-            .isoformat()
+        local_datetimes = [
+            datetime.fromtimestamp(timestamp, UTC).astimezone(NY_TZ)
             for timestamp in times
+        ]
+        first_local = local_datetimes[0]
+        last_local = local_datetimes[-1]
+
+        if first_local.date() != START_DATE:
+            raise LoadError(
+                f"{borough}: weather must start on {START_DATE}; "
+                f"received {first_local.date()}."
+            )
+
+        if first_local.hour != 0 or first_local.minute != 0:
+            raise LoadError(
+                f"{borough}: weather must start at local midnight; "
+                f"received {first_local.isoformat()}."
+            )
+
+        if last_local.hour != 23 or last_local.minute != 0:
+            raise LoadError(
+                f"{borough}: weather must end at local 23:00; "
+                f"received {last_local.isoformat()}."
+            )
+
+        end_date = last_local.date()
+        borough_expected_dates = {
+            (START_DATE + timedelta(days=day)).isoformat()
+            for day in range((end_date - START_DATE).days + 1)
+        }
+        local_dates = {
+            value.date().isoformat()
+            for value in local_datetimes
         }
 
-        if local_dates != expected_dates:
+        if local_dates != borough_expected_dates:
             raise LoadError(
-                f"{borough}: weather dates do not match the approved period."
+                f"{borough}: weather dates are not a complete, "
+                f"consecutive local-calendar range from {START_DATE} "
+                f"through {end_date}."
+            )
+
+        if expected_dates is None:
+            expected_dates = borough_expected_dates
+        elif local_dates != expected_dates:
+            raise LoadError(
+                f"{borough}: weather date coverage differs from "
+                "the other boroughs."
             )
 
         borough_id = get_dimension_id(
@@ -1369,7 +1434,7 @@ def load_dataset(
     schema = SCHEMA_PATH.read_text(encoding="utf-8")
     stats = Counter()
 
-    connection = connect(db_path)
+    connection = connect(db_path, create=True)
 
     try:
         connection.executescript(schema)
@@ -1431,6 +1496,13 @@ def load_dataset(
         connection.commit()
         after_counts = count_table_rows(connection)
 
+        # Count genuinely new fact rows, not UPSERT attempts or updates.
+        rows_added = sum(
+            after_counts[table] - before_counts[table]
+            for table in ("service_requests", "weather_observations")
+        )
+
+        stats["rows_added"] = rows_added
         stats["nyc_files_discovered"] = len(pages)
         stats["weather_retrieval_timestamp"] = weather_retrieved_at
 
@@ -1438,6 +1510,7 @@ def load_dataset(
             "stats": dict(stats),
             "before": before_counts,
             "after": after_counts,
+            "rows_added": rows_added,
             "database": str(db_path),
         }
 
@@ -1457,6 +1530,14 @@ def print_summary(summary: dict) -> None:
 
     print("\n========== DATA LOAD SUMMARY ==========")
     print(f"Database: {summary['database']}")
+    print(
+        f"New fact rows this run: {summary['rows_added']:,}"
+    )
+    # Machine-readable metric consumed by src/run_pipeline.py.
+    print(
+        f"PIPELINE_ROWS_ADDED={summary['rows_added']}",
+        flush=True,
+    )
     print(f"NYC JSON files discovered: {stats.get('nyc_files_discovered', 0):,}")
     print(f"NYC JSON files read: {stats.get('nyc_files_read', 0):,}")
     print(f"NYC records seen: {stats.get('nyc_records_seen', 0):,}")

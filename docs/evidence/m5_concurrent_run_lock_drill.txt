@@ -1,0 +1,12 @@
+M5 CONCURRENT RUN / LOCK FAILURE DRILL
+======================================
+Two runner processes were started against an isolated project.
+The first process held the lock while its synthetic load step ran.
+The second process attempted to start during that execution.
+
+PASS: First run completed successfully
+PASS: Second run was rejected with exit code 75
+PASS: Only the first run's four steps were logged
+PASS: Lock was removed after completion
+
+Production database and raw data were not used.

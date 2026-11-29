@@ -11,3 +11,11 @@ data/processed/
 # Local SQLite database; submit separately, do not commit
 data/nyc311_weather.db
 data/*.db-*
+
+data/pipeline_log.db
+data/pipeline_log.db-*
+data/pipeline.lock
+logs/
+
+# Runtime ingestion state (watermark and checkpoints)
+data/state/

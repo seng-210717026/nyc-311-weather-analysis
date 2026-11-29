@@ -8,8 +8,9 @@
 | M2 | STORE | Complete | §10, [`docs/M2-Report.md`](docs/M2-Report.md) |
 | M3 | CLEAN | Complete | §13, [`docs/M3-Report.md`](docs/M3-Report.md) |
 | M4 | EXPLORE | Complete | §14, [`docs/eda_report.md`](docs/eda_report.md) |
+| M5 | OPERATE | In progress | §15, [`docs/pipeline.md`](docs/pipeline.md) |
 
-**Contents:** 1 Project Overview · 2 Date Range and Variables · 3 Data Sources · 4 Verified Data Status · 5 Repository Structure · 6 Requirements · 7 Setup and Execution · 8 Validation and Join Strategy · 9 Known Limitations · 10 M2 Schema and Database Load · 11 Current Status · 12 Team · 13 Data Quality (M3) · 14 Exploration (M4)
+**Contents:** 1 Project Overview · 2 Date Range and Variables · 3 Data Sources · 4 Historical M1 Snapshot Status · 5 Repository Structure · 6 Requirements · 7 Setup and Execution · 8 Historical Validation and Join Strategy (M1–M4) · 9 Historical M1 Snapshot Limitations · 10 M2 Schema and Database Load · 11 Current Status · 12 Team · 13 Data Quality (M3) · 14 Exploration (M4) · 15 Daily Pipeline (M5)
 
 ## 1. Project Overview
 
@@ -26,15 +27,18 @@ The project follows the data lifecycle:
 
 **INGEST → STORE → CLEAN → EXPLORE → MODEL → COMMUNICATE**
 
-M1 established the data-ingestion workflow, preserved the raw source responses, and validated the retrieved snapshot. The pipeline entry point, `src/ingest.py`, runs `src/ingest_weather.py` and then `src/ingest_nyc311.py` as separate steps and prints a summary of each result. Each ingestion script can also be run on its own. A separate weather-processing script (`src/process_weather.py`) generates derived hourly and daily CSV files. M2 adds a SQLite schema and a transactional loader that builds the database from the saved raw files without calling either source API.
+M1 established the standalone data-ingestion workflow and preserved raw source responses. M2 added a SQLite schema and transactional loader that builds the database from saved raw files. M3 introduced the cleaning workflow, and M4 added exploratory analysis. M5 adds a daily operational pipeline for ingestion, database loading, cleaning, and validation; the wrapper then runs monitoring, including after a pipeline-step failure. The current entry point is `scripts/run_scheduled_pipeline.sh`, which launches `src/run_pipeline.py`; the runner executes ingestion, loading, cleaning, and validation, then the wrapper runs monitoring.
 
 ## 2. Date Range and Variables
 
 The requested date range is **2025-10-12 through 2026-10-11, inclusive**.
 
-NYC 311 records are selected using `created_date`, without a complaint-type filter. Cursor-based pagination supports resuming large downloads from the last successfully saved record.
+This is the historical M1–M4 analysis window, not a fixed M5 end date. M5 uses a rolling retrieval window anchored to the shared UTC run time.
+
+For the historical M1–M4 snapshot, NYC 311 records were selected by `created_date` without a complaint-type filter. M5 uses `created_date >= START_DATE` and a rolling `:updated_at` watermark with a 24-hour overlap. Its checkpoint stores `:updated_at`, `unique_key`, and page offset.
 
 Hourly weather data is requested for five representative borough coordinates. Variables include:
+
 
 - Temperature at 2 metres
 - Relative humidity
@@ -42,6 +46,8 @@ Hourly weather data is requested for five representative borough coordinates. Va
 - Weather code
 - Wind speed and direction
 - Cloud cover
+
+For M5, weather ingestion includes a one-day leading buffer and retrieves data through the finalized New York local date six days before the shared run time. The loader trims the leading buffer before inserting analytical rows.
 
 Weather timestamps are converted from Unix timestamps to the `America/New_York` timezone before local dates and daily summaries are derived.
 
@@ -57,7 +63,7 @@ The five coordinates are representative points, not a dense network covering eve
 - **Dataset:** [311 Service Requests from 2020 to Present](https://data.cityofnewyork.us/Social-Services/311-Service-Requests-from-2020-to-Present/erm2-nwe9)
 - **JSON API:** https://data.cityofnewyork.us/resource/erm2-nwe9.json
 - **Access:** Public Socrata JSON API
-- **Requested interval:** 2025-10-12 through 2026-10-11, inclusive
+- **Historical M1–M4 snapshot interval:** 2025-10-12 through 2026-10-11, inclusive
 - **Record identifier:** `unique_key`
 
 At validation time, the local extraction contained 3,953,178 records. The source API count query returned the same total. The latest `created_date` returned by the source was `2026-10-10T03:03:53.000`. The requested end date is the same day the data was retrieved, so the most recent days of the snapshot are expected to be incomplete.
@@ -70,7 +76,7 @@ The dataset is publicly accessible, but a dataset-specific redistribution licenc
 - **Documentation:** [Historical Weather API](https://open-meteo.com/en/docs/historical-weather-api)
 - **API endpoint:** https://archive-api.open-meteo.com/v1/archive
 - **Access:** Public HTTP GET API
-- **Requested interval:** 2025-10-12 through 2026-10-11, inclusive
+- **Historical M1–M4 snapshot interval:** 2025-10-12 through 2026-10-11, inclusive
 - **Locations:** Five representative borough coordinates
 - **Licence:** Creative Commons Attribution 4.0 International (CC BY 4.0)
 
@@ -78,9 +84,9 @@ When publishing results based on Open-Meteo data, include appropriate attributio
 
 See [`docs/sources.md`](docs/sources.md) for source metadata and retrieval notes.
 
-## 4. Verified Data Status
+## 4. Historical M1 Snapshot Status
 
-The following results were verified locally on 2026-10-11.
+The figures below describe the original M1 snapshot and were verified locally on 2026-10-11. They are historical results, not current M5 ingestion totals. Current operational evidence is documented in `docs/pipeline.md`.
 
 ### NYC 311
 
@@ -125,8 +131,9 @@ nyc-311-weather-analysis/
 │   │   └── identity_alias_map.csv
 │   └── nyc311_weather.db            # Generated SQLite database; excluded from Git
 ├── docs/
-│   ├── evidence/                    # M1, M2, and M3 test outputs
+│   ├── evidence/                    # M1–M5 test outputs and run evidence
 │   ├── sources.md
+│   ├── pipeline.md
 │   ├── M1-Report.md
 │   ├── M2-Report.md
 │   ├── M3-Report.md
@@ -136,8 +143,11 @@ nyc-311-weather-analysis/
 ├── notebooks/
 │   ├── m3_profile.ipynb
 │   └── m4_eda.ipynb
+├── ops/
+│   └── task_scheduler.xml
 ├── scripts/
-│   └── verify_real_db_idempotence.py
+│   ├── run_scheduled_pipeline.sh
+│   └── verify_real_db_idempotence.py  # legacy M2 baseline utility
 ├── sql/
 │   ├── schema.sql
 │   ├── clean_schema.sql
@@ -147,7 +157,7 @@ nyc-311-weather-analysis/
     ├── ingest.py
     ├── ingest_nyc311.py
     ├── ingest_weather.py
-    ├── process_weather.py
+    ├── process_weather.py          # legacy M1/M2 utility
     ├── db.py
     ├── load.py
     ├── checks.py
@@ -155,10 +165,15 @@ nyc-311-weather-analysis/
     ├── clean_config.py
     ├── validate.py
     ├── test_validate_failures.py
+    ├── monitor.py
+    ├── run_pipeline.py
+    ├── test_m5_monitor.py
+    ├── test_m5_process_group_interrupt.py
+    ├── test_m5_process_group_timeout.py
     └── m3_integrity.py
 ```
 
-The tree shows the logical project layout. The raw files, generated CSVs, and database are local data products and are not committed to Git. The M2 loader requires the preserved M1 raw snapshots to be present locally; it does not download missing source data. The database is rebuilt with `src/load.py` and submitted separately when required.
+The tree shows the logical project layout. Raw files, generated CSVs, and the analytical database are local data products excluded from Git. The historical M2 loader reads preserved raw files without downloading missing source data. In M5, the runner invokes `src/load.py` as the LOAD step; use the wrapper or the Section 15 offline-rebuild command rather than running the load step directly. Submit the generated database separately when required.
 
 ## 6. Requirements
 
@@ -170,7 +185,8 @@ The tree shows the logical project layout. The raw files, generated CSVs, and da
   ```
 
 - `pip` and the dependencies listed in `requirements.txt`.
-- Internet access is required by the M1 ingestion scripts to retrieve source data. The M2 loader works offline when the complete raw snapshots are already present under `data/raw/`.
+- Bash-compatible Linux environment (the operational setup uses WSL Ubuntu). Windows Task Scheduler invokes the WSL wrapper for scheduled runs.
+- Internet access is required for live M5 ingestion from NYC Open Data and Open-Meteo. An offline rebuild with `src/run_pipeline.py --skip-ingest` does not call the source APIs, but requires the retained raw files under `data/raw/`.
 
 ## 7. Setup and Execution
 
@@ -191,66 +207,52 @@ Settings are read from environment variables (see `.env.example`):
 
 | Variable | Used by | Purpose |
 |---|---|---|
-| `START_DATE`, `END_DATE` | all scripts | Inclusive date range, `YYYY-MM-DD` |
-| `REQUEST_TIMEOUT_SECONDS` | ingestion scripts | HTTP timeout; 120 was used for the large extraction |
-| `NYC311_PAGE_SIZE` | `ingest_nyc311.py` | Records per page (1–50000; script default 1000, `.env.example` sets 20000). The verified snapshot mixes several page sizes, see below |
-| `NYC311_COMPLAINT_TYPES` | `ingest_nyc311.py` | Optional comma-separated complaint-type filter; empty means all types |
-| `NYC311_START_CREATED_DATE`, `NYC311_START_UNIQUE_KEY`, `NYC311_START_OFFSET` | `ingest_nyc311.py` | Optional recovery controls. Set both cursor fields together; a compatible saved checkpoint takes precedence. The offset labels raw filenames and is not sent to the API. See `.env.example`. |
-| `NYC311_BASE_URL`, `WEATHER_BASE_URL` | ingestion scripts | Optional endpoint overrides |
+| `START_DATE` | NYC 311 and weather ingestion | Inclusive project start date (`2025-10-12`) |
+| `REQUEST_TIMEOUT_SECONDS` | Ingestion clients | HTTP request timeout; default 120 seconds |
+| `NYC311_PAGE_SIZE` | NYC 311 ingestion | Records per page; default 20,000, maximum 50,000 |
+| `NYC311_OVERLAP_HOURS` | NYC 311 ingestion | Re-fetch window before the last successful watermark; default 24 hours |
+| `NYC311_MAX_CATCHUP_RECORDS` | NYC 311 ingestion | Per-invocation catch-up limit; default 1,500,000 |
+| `NYC311_INITIAL_WATERMARK` | NYC 311 ingestion | Initial watermark used before a successful run is recorded |
+| `NYC311_COMPLAINT_TYPES` | NYC 311 ingestion | Optional comma-separated filter; empty means all types |
+| `WEATHER_FINALIZATION_LAG_DAYS` | Open-Meteo ingestion | New York local-date finalization lag; default 6 days |
+| `NYC311_BASE_URL`, `WEATHER_BASE_URL` | Ingestion clients | Optional source endpoint overrides |
 
-`ingest_nyc311.py` requires `START_DATE` and `END_DATE` to be set. Load `.env` into the shell as shown below before running it.
+`START_DATE` is read by `src/ingest_nyc311.py` as the NYC 311
+creation-date lower bound and by `src/ingest_weather.py` as the weather
+request start date. The loader (`src/load.py`) does not read this
+environment variable for weather coverage; it uses a separate hardcoded
+`2025-10-12` value. These settings have not yet been unified into one
+code-level source of truth.
 
-The verified NYC 311 snapshot was not downloaded with a single page size: its 263 raw files hold 45 × 1,000, 26 × 5,000, 5 × 10,000 and 186 × 20,000 records, plus a final partial file of 8,178 records. Because pagination is cursor-based and the page size is not part of the checkpoint configuration, this only changes how records are split across files, not which records were retrieved.
+### M5 NYC 311 ingestion module (pipeline-managed)
 
-### NYC 311 Ingestion
 
-To run only the NYC 311 extraction:
 
-```bash
-set -a
-source .env
-set +a
+The runner invokes `src/ingest.py` as the INGEST step. This orchestration
+module calls `src/ingest_weather.py` for the Open-Meteo refresh and
+`src/ingest_nyc311.py` for incremental NYC 311 retrieval. For routine
+operation, use the pipeline wrapper rather than invoking these modules
+individually.
 
-export REQUEST_TIMEOUT_SECONDS=120
-python -u src/ingest_nyc311.py
-```
+### Historical M1/M2 weather workflow (legacy)
 
-The extraction may take a long time because the selected interval contains millions of records. The script uses cursor-based pagination and saved checkpoints (`data/raw/nyc311/.cursor_checkpoint.json`) to support resuming interrupted extractions. Do not delete existing raw files or checkpoint files when recovering from a failed run. Review the terminal summary and local files before deciding whether another extraction is needed.
+The original standalone M1/M2 command sequence is retained as historical context but is not reproduced as an executable instruction. The current ingestion CLI requires an explicit `--run-time`; routine M5 ingestion is launched by the runner. `src/process_weather.py` is a legacy post-processing utility and is not part of M5.
 
-Note: if the checkpoint already points to the end of the requested range, running the script again retrieves no new records and may save an empty page file. Check `data/raw/nyc311/` for empty files after such a run.
 
-### Weather-Only Ingestion and Processing
 
-To retrieve a new weather snapshot without running the large NYC 311 extraction, use:
+The weather ingestion script saves the raw API response using Unix timestamps. The processing script reads the `*_weather_unix.json` file with the latest UTC timestamp embedded in its filename, matching the M2 loader's selection rule, converts timestamps to New York local time, and generates hourly, borough-level daily, and estimated citywide daily CSV files under `data/processed/`. These derived files are ignored by Git and can be regenerated from the raw weather response. Note: this utility expects the fixed M1 date range (`END_DATE`, 2026-10-11) and is expected to exit with a date-coverage error on the extended M5 weather snapshot, so it is not usable for current data.
 
-```bash
-set -a
-source .env
-set +a
+### Current M5 Pipeline
 
-export REQUEST_TIMEOUT_SECONDS=120
-python -u src/ingest_weather.py
-python -u src/process_weather.py
-```
-
-The weather ingestion script saves the raw API response using Unix timestamps. The processing script reads the `*_weather_unix.json` file with the latest UTC timestamp embedded in its filename, matching the M2 loader's selection rule, converts timestamps to New York local time, and generates hourly, borough-level daily, and estimated citywide daily CSV files under `data/processed/`. These derived files are ignored by Git and can be regenerated from the raw weather response.
-
-### Full Pipeline
-
-To run both ingestion scripts in sequence (weather first, then NYC 311):
+For a manual end-to-end run, use the wrapper from the repository root:
 
 ```bash
-set -a
-source .env
-set +a
-
-export REQUEST_TIMEOUT_SECONDS=120
-python -u src/ingest.py
+scripts/run_scheduled_pipeline.sh manual
 ```
 
-This downloads a new weather snapshot every time it is run. It does not run `process_weather.py`; run that script separately afterwards.
+The wrapper runs ingestion, load, clean, and validation, then runs the monitor even if a pipeline step fails. Windows Task Scheduler uses the same wrapper for the daily scheduled run.
 
-## 8. Validation and Join Strategy
+## 8. Historical Validation and Join Strategy (M1–M4)
 
 NYC 311 validation checks include:
 
@@ -271,7 +273,9 @@ For later analysis, service requests can be associated with weather using boroug
 
 Daily files can support comparisons of complaint volume with daily weather summaries. Such relationships are observational and do not, by themselves, prove that weather caused changes in complaints.
 
-## 9. Known Limitations
+## 9. Historical M1 Snapshot Limitations
+
+The figures below describe the original M1 data snapshot retrieved in October 2026. They are historical evidence, not a description of current M5 pipeline coverage. Current operational limitations are documented in `docs/pipeline.md`.
 
 - **Recent NYC 311 coverage:** The requested range ends on 11 October 2026, but the latest `created_date` in the saved NYC 311 snapshot is `2026-10-10T03:03:53.000`. The snapshot contains no requests dated 11 October 2026 and only partial coverage for 10 October. Treat the most recent days as incomplete in later analysis.
 - **Weather snapshot timing:** The weather snapshot was retrieved at `2026-10-11T18:38:14Z`, but includes observations through `2026-10-12T03:00:00Z` (23:00 local time on 11 October). The latest hourly values were therefore beyond the retrieval time and should be treated as preliminary/modelled values, not settled historical observations.
@@ -436,7 +440,9 @@ Examples from the highest-count result rows:
 
 These results demonstrate that the query executes and associates request counts with hourly weather; they do not establish that weather caused the complaint patterns. The query plan confirmed use of `idx_requests_local_date` for the date-range filter.
 
-### 10.8 Build, load, and validation instructions
+### 10.8 Historical M2 build and validation evidence (legacy)
+
+The commands and results in this section document the original M2 workflow. They are retained as historical evidence and are not the current M5 operating procedure. For current pipeline execution and offline rebuild instructions, see Section 15.
 
 Run commands from the repository root with the project's virtual environment activated.
 
@@ -451,9 +457,8 @@ python -u src/load.py
 Compile the M2 scripts and run the schema, loader-level DST, quarantine, new-dimension, content-based idempotence, and rollback checks:
 
 ```bash
-python -m py_compile src/db.py src/load.py src/checks.py scripts/verify_real_db_idempotence.py
+python -m py_compile src/db.py src/load.py src/checks.py
 python -u src/checks.py
-python -u scripts/verify_real_db_idempotence.py
 ```
 
 To regenerate the two loader summaries and the normal test output in the repository's evidence folder (requires the complete raw snapshot):
@@ -468,7 +473,7 @@ python -u src/checks.py 2>&1 | tee docs/evidence/checks.txt
 
 The commands above save run logs in `docs/evidence/`, where the committed copies are kept.
 
-Run `python -u scripts/verify_real_db_idempotence.py` to compare the saved before/after states with the current local database. It scans all table contents and may take several minutes; it does not rerun the loader.
+The original M2 idempotence comparison is preserved in `docs/evidence/load-run-real-idempotence.txt`. The script's saved hashes predate M5 ingestion and are not a valid acceptance test for the current database.
 
 Different source snapshots or retrieval metadata can legitimately change hashes.
 
@@ -486,13 +491,19 @@ The cold-rebuild log records a full load into a newly created temporary SQLite d
 
 **M1 — INGEST:** The saved NYC 311 and Open-Meteo snapshots and their recorded structural checks are documented in [`docs/M1-Report.md`](docs/M1-Report.md). Live source datasets may change after retrieval.
 
+The following M2 counts and hash comparisons describe the historical M2 baseline, not current M5 database totals.
+
 **M2 — STORE:** The relational schema, transactional loader, source-to-database transformations, content-based synthetic idempotence check, rollback check, and hourly complaint/weather query are implemented. The full local database contains 3,953,178 service requests and 43,800 weather observations, with zero quarantined records and a passing foreign-key check. The synthetic test script reports `ALL CHECKS PASSED`. A subsequent full reload left row counts and SHA-256 content hashes unchanged in all nine tables; the baseline, after-state, and reload log are retained in `docs/evidence/`. A cold rebuild from an empty temporary database also matched the saved after-state hashes for all nine tables; the load and comparison outputs are recorded in `docs/evidence/cold-rebuild.txt`.
 
 The database is a local, reproducible product built from the landed raw files and is intentionally excluded from Git. See [`docs/M2-Report.md`](docs/M2-Report.md) for the milestone design decisions and validation details.
 
-**M3 — CLEAN:** The cleaned layer preserves raw values, adds explicit quality flags, and keeps the same row counts as M2. All five STOP checks pass and three WARN checks document source coverage and analytical limitations. See Section 13 and [`docs/M3-Report.md`](docs/M3-Report.md).
+**M3 — CLEAN:** The cleaned layer preserves raw values, adds explicit quality flags, and keeps the same row counts as M2. At M3 milestone validation, five STOP checks passed and three WARN checks documented source coverage and analytical limitations. These are historical M3 results, not current M5 validation counts. See Section 13 and [`docs/M3-Report.md`](docs/M3-Report.md).
 
 **M4 — EXPLORE:** The executed notebook, eight figures and the exploratory report are complete; findings are labelled exploratory. See Section 14 and [`docs/eda_report.md`](docs/eda_report.md).
+
+**Status: M5 — pipeline running on a daily schedule since 2026-11-22; acceptance evidence in progress.**
+
+**M5 — OPERATE:** As of the 2026-11-29 scheduled run, the pipeline log contained 11 run IDs across 8 UTC calendar days (2026-11-22 through 2026-11-29): six successful scheduled runs, three successful manual runs, and two failed runs. The failures were a manual ingestion failure (exit 1) and the 2026-11-28 scheduled ingestion interruption by SIGHUP (exit 129). The 2026-11-23 scheduled lock-conflict attempt (exit 75) is recorded in the wrapper log only. The 2026-11-28 manual recovery completed all four pipeline steps successfully. The 2026-11-29 scheduled run `fbf6ba0e` also completed all four pipeline steps successfully (pipeline exit 0); validation passed with zero WARN checks and `rows_added=10,699`. Its monitor returned ALARM (exit 1) solely because the historical 50-hour gap between 2026-11-22 and 2026-11-24 remained in the lookback. The seven-day pipeline-step success streak is in progress: 2026-11-29 is day 1, with six further consecutive successful scheduled pipeline runs required through 2026-12-05. This refers to successful completion of all four pipeline steps, not an all-green wrapper monitor. The two-consecutive-day missed-run recovery drill remains outstanding. See Section 15 and `docs/pipeline.md`.
 
 ## 12. Team
 
@@ -504,26 +515,13 @@ The database is a local, reproducible product built from the landed raw files an
 Profiling identified 82,051 requests with both coordinates missing. Of these, 3,684 (about 4.5%) are in the UNSPECIFIED group; the remaining 78,367 belong to the five named boroughs. The investigation also found 797 creation timestamps without a unique UTC instant and chronological inconsistencies in closed and resolution-update timestamps.
 Borough-specific IQR fences flagged 518 high-precipitation and 784 high-wind observations; these unusual but plausible values were retained.
 The cleaned layer preserves raw values, records cleaned values and explicit flags, and maintains the same 3,953,178 request rows and 43,800 weather rows as M2.
-All five STOP checks pass, while three WARN checks document source coverage and analytical limitations. On 8 November 2026, the latest request dates were 29 days old for the five named boroughs and 30 days old for UNSPECIFIED. Source lag at extraction was approximately 33 hours and 9 minutes; the stored snapshot was approximately 28 days old. These are distinct freshness measurements.
+At M3 milestone validation, five STOP checks passed and three WARN checks documented source coverage and analytical limitations. These are historical M3 results, not current M5 validation counts. On 8 November 2026, the latest request dates were 29 days old for the five named boroughs and 30 days old for UNSPECIFIED. Source lag at extraction was approximately 33 hours and 9 minutes; the stored snapshot was approximately 28 days old. These are distinct freshness measurements.
 
 Read the [M3 Milestone Report](docs/M3-Report.md) for the implementation and test summary, and the [detailed Cleaning Report](docs/cleaning_report.md) for the data-quality investigation.
 
-### Build and validate
+### Historical M3 validation workflow (legacy)
 
-Run from the repository root after restoring the complete landed M1 raw snapshots:
-
-```bash
-python3 src/load.py
-python3 src/clean.py
-python3 src/validate.py
-```
-
-Additional STOP tests:
-
-```bash
-python3 src/validate.py --self-test
-python3 src/test_validate_failures.py
-```
+The direct `src/load.py`, `src/clean.py`, and `src/validate.py` commands document the original M3 workflow. They are not current M5 operating instructions. Current validation runs through the M5 runner with its shared run time and run ID; see Section 15. The recorded M3 test outputs remain available below.
 
 ### M3 evidence
 
@@ -543,23 +541,79 @@ The M4 analysis uses 363 complete local dates (12 October 2025–9 October 2026)
 
 ![Snow/ice request share rises with the share of snow-coded weather hours (exploratory)](figures/snow_ice_share_vs_snow_hours.png)
 
-### Reproduce M4
+### Re-run the M4 notebook
 
-Run from the repository root after restoring the complete landed M1 raw snapshot:
+The notebook can be executed against the current local database after a successful M5 rebuild. This step does not rebuild or clean the database. Compatibility with the expanded M5 data has not yet been re-verified; the rerun remains an outstanding reproducibility check.
 
-```bash
-python3 -m pip install -r requirements.txt
-python3 src/load.py
-python3 src/clean.py
-python3 src/validate.py
-```
-
-Then execute the notebook:
-
-```bash
-jupyter nbconvert --to notebook --execute --inplace notebooks/m4_eda.ipynb
-```
-
+Run from the repository root: `jupyter nbconvert --to notebook --execute --inplace notebooks/m4_eda.ipynb`.
 The notebook opens `data/nyc311_weather.db` in read-only mode and writes figures to `figures/`.
 
 **Status:** M4 — exploratory analysis complete.
+
+
+## 15. Daily Pipeline — M5
+
+**Status: M5 — pipeline running on a daily schedule since 2026-11-22. The latest verified scheduled run was 2026-11-29 (`fbf6ba0e`): pipeline exit 0, monitor exit 1 due to the historical 50-hour scheduled-run gap. The seven-day pipeline-step success streak is in progress, beginning with the successful 2026-11-29 scheduled run; six further consecutive successful scheduled runs are required through 2026-12-05. The two-day missed-run recovery drill remains outstanding.**
+
+M5 adds a daily fail-fast pipeline:
+
+`INGEST → LOAD → CLEAN → VALIDATE; wrapper then runs MONITOR`
+
+The Windows Task Scheduler task `NYC311-M5-Daily` launches the WSL wrapper daily at 22:30 Europe/Istanbul. The runner uses one UTC run clock, a unique run ID, an exclusive lock, per-step timeouts, and a separate SQLite `pipeline_run` log. The wrapper runs the monitor even when a pipeline step fails.
+
+### Run and monitor
+
+The scheduled wrapper is `scripts/run_scheduled_pipeline.sh`.
+
+For a deliberate manual invocation, run:
+
+    scripts/run_scheduled_pipeline.sh manual
+
+For an offline rebuild using already landed raw files, run:
+
+    set -a
+    source .env
+    set +a
+
+    .venv/bin/python src/run_pipeline.py --skip-ingest
+
+The wrapper normally runs the monitor after the pipeline. For a standalone diagnostic run, avoid concurrent load or clean writes and run:
+
+    .venv/bin/python src/monitor.py
+
+The monitor checks the last successful scheduled run, gaps between scheduled attempts, seven finalized New York local dates of borough-hour weather completeness, and latest weather observation freshness. It exits with code `1` if any check is in `ALARM`.
+
+### When it fails
+
+The runner is fail-fast: if a step returns a nonzero exit code (or times out with code 124), it records that step in `data/pipeline_log.db`, runs no later step, and exits with the step's code. A second invocation while one is running exits with code 75 without running a step.
+
+The wrapper runs the monitor after each invocation, including failed pipeline invocations. The monitor evaluates its configured health checks, including the age of the last successful scheduled run and weather-data completeness. Because it is launched by the wrapper rather than an independent scheduled service, a missed run is detected only when a later wrapper invocation runs the monitor. Alerts are written to the wrapper logs under `logs/`; no notification is sent. Exit codes and recovery steps are in [`docs/pipeline.md`](docs/pipeline.md).
+
+To run the runner directly, without the wrapper:
+
+    set -a
+    source .env
+    set +a
+
+    .venv/bin/python src/run_pipeline.py                 # fetch, load, clean, validate
+    .venv/bin/python src/run_pipeline.py --skip-ingest   # rebuild from landed raw data
+    .venv/bin/python src/monitor.py                      # is it healthy?
+
+### Scheduling and evidence
+
+The exported Windows task definition is [`ops/task_scheduler.xml`](ops/task_scheduler.xml).
+
+The daily operational design, overlap analysis, source limits, retry rules, measured run times, monitoring thresholds, operations guide, failure drills, and remaining acceptance criteria are documented in [`docs/pipeline.md`](docs/pipeline.md).
+
+M5 evidence files currently retained:
+
+- `docs/evidence/m5_credential_failure_drill.txt`
+- `docs/evidence/m5_step_failure_rollback_drill.txt`
+- `docs/evidence/m5_step_timeout_drill.txt`
+- `docs/evidence/m5_process_group_timeout_drill.txt`
+- `docs/evidence/m5_process_group_interrupt_drill.txt`
+- `docs/evidence/m5_concurrent_run_lock_drill.txt`
+- `docs/evidence/m5_old_raw_reload_protection_drill.txt`
+- `docs/evidence/m5_monitor_tests.txt`
+
+The seven-day pipeline-step success streak is in progress, beginning with the successful 2026-11-29 scheduled run; it will be complete only after six further consecutive successful scheduled runs through 2026-12-05. The two-consecutive-day missed-run/recovery drill remains outstanding. The tag-day monitor output has not yet been captured; it must be saved with its complete output and exit code as `docs/evidence/m5_monitor_tag_day.txt`. M5 is therefore still in progress.

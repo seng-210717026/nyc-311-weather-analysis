@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
+"""Incremental NYC 311 ingestion using Socrata system update timestamps."""
 
+import argparse
 import json
 import os
 import sys
@@ -11,355 +13,570 @@ import requests
 
 
 ROOT = Path(__file__).resolve().parent.parent
-RAW_DIR = ROOT / "data" / "raw"
+RAW_DIR = ROOT / "data" / "raw" / "nyc311"
+STATE_DIR = ROOT / "data" / "state"
 
-NYC311_DEFAULT_URL = (
-    "https://data.cityofnewyork.us/resource/erm2-nwe9.json"
-)
+STATE_PATH = STATE_DIR / "nyc311_watermark.json"
+CHECKPOINT_PATH = STATE_DIR / "nyc311_checkpoint.json"
 
+DEFAULT_URL = "https://data.cityofnewyork.us/resource/erm2-nwe9.json"
 
+# Earliest retrieval time in the verified M1 database.
+# The overlap is subtracted from this initial watermark.
+DEFAULT_INITIAL_WATERMARK = "2026-10-11T12:34:09.616565Z"
 
-TIMEOUT_SECONDS = 30
+DEFAULT_OVERLAP_HOURS = 24
+DEFAULT_PAGE_SIZE = 20_000
+DEFAULT_MAX_CATCHUP_RECORDS = 1_500_000
+
+MAX_PAGE_SIZE = 50_000
 MAX_ATTEMPTS = 5
 BACKOFF_SECONDS = 2
 
-HEADERS = {
-    "User-Agent": "nyc-311-weather-analysis/1.0"
-}
+HEADERS = {"User-Agent": "nyc-311-weather-analysis/2.0"}
+UTC = timezone.utc
 
 
 class IngestionError(Exception):
-    """Raised when an ingestion operation cannot be completed."""
+    """Raised when ingestion cannot be completed safely."""
 
 
-class AuthenticationError(IngestionError):
-    """Raised when an API rejects the request for authentication."""
+def canonical_utc(value: datetime) -> str:
+    if value.tzinfo is None or value.utcoffset() is None:
+        raise ValueError("An aware datetime is required.")
+
+    return (
+        value.astimezone(UTC)
+        .isoformat(timespec="microseconds")
+        .replace("+00:00", "Z")
+    )
 
 
-def get_date_range():
-    """Read and validate the inclusive date range from .env variables."""
-    try:
-        start_date = date.fromisoformat(os.environ["START_DATE"])
-        end_date = date.fromisoformat(os.environ["END_DATE"])
-    except KeyError as exc:
-        raise IngestionError(
-            f"Missing environment variable: {exc.args[0]}"
-        ) from exc
-    except ValueError as exc:
-        raise IngestionError(
-            "START_DATE and END_DATE must use YYYY-MM-DD format."
-        ) from exc
+def parse_utc(value: str) -> datetime:
+    parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
 
-    if end_date < start_date:
-        raise IngestionError("END_DATE cannot be earlier than START_DATE.")
+    if parsed.tzinfo is None:
+        raise ValueError(f"Timestamp lacks timezone: {value}")
 
-    return start_date, end_date
+    return parsed.astimezone(UTC)
 
 
-def get_run_id():
-    """Create a unique UTC identifier for this ingestion run."""
-    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S_%fZ")
+def get_run_time(value: str | None) -> str:
+    if value:
+        return canonical_utc(parse_utc(value))
+
+    configured = os.environ.get("PIPELINE_RUN_TIME")
+
+    if configured:
+        return canonical_utc(parse_utc(configured))
+
+    raise IngestionError(
+        "--run-time must be supplied by the pipeline runner."
+    )
 
 
-def save_raw(relative_dir, filename, content):
-    """Save an unmodified HTTP response body without overwriting files."""
-    output_dir = RAW_DIR / relative_dir
-    output_dir.mkdir(parents=True, exist_ok=True)
-
-    output_path = output_dir / filename
-
-    try:
-        with output_path.open("xb") as output_file:
-            output_file.write(content)
-    except FileExistsError as exc:
-        raise IngestionError(
-            f"Refusing to overwrite existing file: {output_path}"
-        ) from exc
-
-    print(f"Saved: {output_path.relative_to(ROOT)}")
-    return output_path
+def get_run_id(run_time: str) -> str:
+    """Use the pipeline clock for deterministic raw filenames."""
+    return parse_utc(run_time).strftime("%Y%m%dT%H%M%S_%fZ")
 
 
-def request_with_retry(url, params, source_name):
-    """Send a GET request and retry temporary network/server failures."""
+def quote_soql(value: str) -> str:
+    """Escape a string literal in a SoQL expression."""
+    return "'" + value.replace("'", "''") + "'"
+
+
+def atomic_write_json(path: Path, payload: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(path.name + ".tmp")
+
+    with temporary.open("w", encoding="utf-8") as output:
+        json.dump(payload, output, indent=2)
+        output.write("\n")
+        output.flush()
+        os.fsync(output.fileno())
+
+    os.replace(temporary, path)
+
+
+def request_with_retry(url: str, params: dict) -> requests.Response:
+    timeout = float(
+        os.environ.get("REQUEST_TIMEOUT_SECONDS", "120")
+    )
+
     for attempt in range(1, MAX_ATTEMPTS + 1):
         try:
             response = requests.get(
                 url,
                 params=params,
                 headers=HEADERS,
-                timeout=float(os.environ.get('REQUEST_TIMEOUT_SECONDS', TIMEOUT_SECONDS)),
+                timeout=timeout,
             )
-        except requests.exceptions.RequestException as exc:
+        except requests.RequestException as exc:
             if attempt == MAX_ATTEMPTS:
                 raise IngestionError(
-                    f"{source_name}: request failed after "
-                    f"{MAX_ATTEMPTS} attempts: {exc}"
+                    f"NYC 311 request failed after {MAX_ATTEMPTS} "
+                    f"attempts: {exc}"
                 ) from exc
 
             delay = BACKOFF_SECONDS * (2 ** (attempt - 1))
             print(
-                f"{source_name}: network error; retrying in {delay}s "
-                f"({attempt}/{MAX_ATTEMPTS})"
+                f"Network error; retrying in {delay}s "
+                f"({attempt}/{MAX_ATTEMPTS})",
+                flush=True,
             )
             time.sleep(delay)
             continue
 
         if response.status_code in (401, 403):
+            status = response.status_code
             response.close()
-            raise AuthenticationError(
-                f"{source_name}: access denied (HTTP "
-                f"{response.status_code})."
+            raise IngestionError(
+                f"NYC 311 authentication/access failure: HTTP {status}"
             )
 
-        if response.status_code == 429 or 500 <= response.status_code < 600:
-            status_code = response.status_code
+        if response.status_code == 429 or response.status_code >= 500:
+            status = response.status_code
             response.close()
 
             if attempt == MAX_ATTEMPTS:
                 raise IngestionError(
-                    f"{source_name}: HTTP {status_code} after "
+                    f"NYC 311 returned HTTP {status} after "
                     f"{MAX_ATTEMPTS} attempts."
                 )
 
             delay = BACKOFF_SECONDS * (2 ** (attempt - 1))
             print(
-                f"{source_name}: HTTP {status_code}; retrying in {delay}s "
-                f"({attempt}/{MAX_ATTEMPTS})"
+                f"HTTP {status}; retrying in {delay}s "
+                f"({attempt}/{MAX_ATTEMPTS})",
+                flush=True,
             )
             time.sleep(delay)
             continue
 
         try:
             response.raise_for_status()
-        except requests.exceptions.HTTPError as exc:
-            detail = response.text[:500]
+        except requests.RequestException as exc:
+            detail = response.text[:1000]
             response.close()
             raise IngestionError(
-                f"{source_name}: HTTP error: {exc}\n{detail}"
+                f"NYC 311 HTTP failure: {exc}; {detail}"
             ) from exc
 
         return response
 
-    raise IngestionError(f"{source_name}: request failed.")
+    raise IngestionError("NYC 311 request failed unexpectedly.")
 
 
-def parse_json_response(response, source_name):
-    """Decode an API response as JSON."""
+def read_response(response: requests.Response) -> list[dict]:
     try:
-        return response.json()
+        payload = response.json()
     except ValueError as exc:
         raise IngestionError(
-            f"{source_name}: the response was not valid JSON."
+            "NYC 311 returned invalid JSON."
         ) from exc
+    finally:
+        response.close()
+
+    if isinstance(payload, dict) and payload.get("error"):
+        raise IngestionError(f"NYC 311 API error: {payload}")
+
+    if not isinstance(payload, list):
+        raise IngestionError("Expected a JSON array from NYC 311.")
+
+    for index, record in enumerate(payload):
+        if not isinstance(record, dict):
+            raise IngestionError(
+                f"Record {index} is not a JSON object."
+            )
+
+        for field in ("unique_key", ":updated_at", "created_date"):
+            if record.get(field) is None:
+                raise IngestionError(
+                    f"Record {index} is missing {field}."
+                )
+
+    return payload
 
 
-def build_nyc311_where(start_date, end_date, complaint_types):
-    """Build a half-open time range and optional complaint-type filter."""
-    end_exclusive = end_date + timedelta(days=1)
+def save_raw_page(
+    content: bytes,
+    run_id: str,
+    offset: int,
+) -> Path:
+    RAW_DIR.mkdir(parents=True, exist_ok=True)
 
-    where = (
-        f"created_date >= '{start_date.isoformat()}T00:00:00' "
-        f"AND created_date < '{end_exclusive.isoformat()}T00:00:00'"
-    )
+    path = RAW_DIR / f"{run_id}_offset_{offset}.json"
+
+    try:
+        with path.open("xb") as output:
+            output.write(content)
+            output.flush()
+            os.fsync(output.fileno())
+    except FileExistsError:
+        if path.read_bytes() != content:
+            raise IngestionError(
+                f"Raw file already exists with different content: {path}"
+            )
+        print(f"Reusing identical raw file: {path.relative_to(ROOT)}")
+
+    return path
+
+
+def build_base_where(
+    start_date: date,
+    window_start: str,
+    run_time: str,
+    complaint_types: list[str],
+) -> str:
+    clauses = [
+        f":updated_at >= {quote_soql(window_start)}",
+        f":updated_at <= {quote_soql(run_time)}",
+        (
+            "created_date >= "
+            + quote_soql(start_date.isoformat() + "T00:00:00")
+        ),
+    ]
 
     if complaint_types:
-        quoted_types = ", ".join(
-            "'" + item.replace("'", "''") + "'"
-            for item in complaint_types
+        types = ", ".join(quote_soql(item) for item in complaint_types)
+        clauses.append(f"complaint_type IN ({types})")
+
+    return " AND ".join(clauses)
+
+
+def validate_page(
+    records: list[dict],
+    previous_updated_at: str | None,
+    previous_unique_key: str | None,
+) -> None:
+    previous_pair = None
+
+    if previous_updated_at is not None:
+        previous_pair = (
+            parse_utc(previous_updated_at),
+            previous_unique_key,
         )
-        where += f" AND complaint_type IN ({quoted_types})"
 
-    return where
+    for record in records:
+        pair = (
+            parse_utc(str(record[":updated_at"])),
+            str(record["unique_key"]),
+        )
+
+        if previous_pair is not None and pair <= previous_pair:
+            raise IngestionError(
+                "Pagination order is not strictly increasing. "
+                f"Previous={previous_pair}; current={pair}"
+            )
+
+        previous_pair = pair
 
 
-def ingest_nyc311(base_url, start_date, end_date, page_size, run_id):
-    """Download NYC 311 records using cursor-based pagination."""
-    import json
+def load_json_state(path: Path) -> dict | None:
+    if not path.exists():
+        return None
 
+    try:
+        with path.open(encoding="utf-8") as source:
+            result = json.load(source)
+    except (OSError, json.JSONDecodeError) as exc:
+        raise IngestionError(
+            f"Cannot read state file {path}: {exc}"
+        ) from exc
+
+    if not isinstance(result, dict):
+        raise IngestionError(f"Invalid state file: {path}")
+
+    return result
+
+
+def ingest(
+    run_time: str,
+    start_date: date,
+    page_size: int,
+    overlap_hours: int,
+    max_records: int,
+    base_url: str,
+) -> tuple[int, int]:
     complaint_types = [
         item.strip()
-        for item in os.environ.get("NYC311_COMPLAINT_TYPES", "").split(",")
+        for item in os.environ.get(
+            "NYC311_COMPLAINT_TYPES", ""
+        ).split(",")
         if item.strip()
     ]
 
-    where = build_nyc311_where(start_date, end_date, complaint_types)
     config = {
+        "base_url": base_url,
         "start_date": start_date.isoformat(),
-        "end_date": end_date.isoformat(),
         "complaint_types": complaint_types,
+        "overlap_hours": overlap_hours,
     }
 
-    checkpoint_path = ROOT / "data" / "raw" / "nyc311" / ".cursor_checkpoint.json"
-    checkpoint_path.parent.mkdir(parents=True, exist_ok=True)
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
 
-    cursor_created_date = os.environ.get("NYC311_START_CREATED_DATE", "").strip()
-    cursor_unique_key = os.environ.get("NYC311_START_UNIQUE_KEY", "").strip()
-    offset = int(os.environ.get("NYC311_START_OFFSET", "0"))
+    state = load_json_state(STATE_PATH)
+    checkpoint = load_json_state(CHECKPOINT_PATH)
 
-    if bool(cursor_created_date) != bool(cursor_unique_key):
+    if state is not None and state.get("config") != config:
         raise IngestionError(
-            "NYC 311: both cursor environment variables must be set together."
+            "Watermark configuration differs from the current "
+            "configuration. Review data/state/ before continuing."
         )
 
-    if checkpoint_path.exists():
-        try:
-            checkpoint = json.loads(checkpoint_path.read_text(encoding="utf-8"))
-            if checkpoint.get("config") == config:
-                cursor_created_date = checkpoint["cursor_created_date"]
-                cursor_unique_key = checkpoint["cursor_unique_key"]
-                offset = int(checkpoint["next_offset"])
-                print(
-                    "Resuming from saved checkpoint: "
-                    f"{cursor_created_date}, unique_key={cursor_unique_key}"
-                )
-        except (OSError, ValueError, KeyError, TypeError):
-            print("Existing checkpoint could not be read; using the configured cursor.")
+    if checkpoint is not None and checkpoint.get("config") != config:
+        raise IngestionError(
+            "Checkpoint configuration differs from the current "
+            "configuration. Do not discard the checkpoint automatically."
+        )
 
-    print("\nStarting NYC 311 ingestion...")
-    print(f"Date range: {start_date} to {end_date} (inclusive)")
-    print(f"Complaint-type filter: {complaint_types or 'none'}")
-    print(f"Page size: {page_size}")
+    if checkpoint is not None:
+        window_start = checkpoint["window_start"]
+        last_updated_at = checkpoint["last_updated_at"]
+        last_unique_key = checkpoint["last_unique_key"]
+        offset = int(checkpoint["next_offset"])
 
-    if cursor_created_date and cursor_unique_key:
         print(
-            f"Starting after: {cursor_created_date}, "
-            f"unique_key={cursor_unique_key}"
+            "Resuming previous catch-up from "
+            f"{last_updated_at}, unique_key={last_unique_key}",
+            flush=True,
         )
+    else:
+        if state is not None:
+            watermark = state["watermark"]
+        else:
+            watermark = os.environ.get(
+                "NYC311_INITIAL_WATERMARK",
+                DEFAULT_INITIAL_WATERMARK,
+            )
+
+        window_start = canonical_utc(
+            parse_utc(watermark) - timedelta(hours=overlap_hours)
+        )
+
+        last_updated_at = None
+        last_unique_key = None
+        offset = 0
+
+    if parse_utc(run_time) < parse_utc(window_start):
+        raise IngestionError(
+            "Pipeline run time is earlier than the ingestion window."
+        )
+
+    base_where = build_base_where(
+        start_date,
+        window_start,
+        run_time,
+        complaint_types,
+    )
+
+    print("\nNYC 311 incremental ingestion", flush=True)
+    print(f"Start date: {start_date}", flush=True)
+    print(f"Window start: {window_start}", flush=True)
+    print(f"Run time: {run_time}", flush=True)
+    print(f"Overlap: {overlap_hours} hours", flush=True)
+    print(f"Page size: {page_size}", flush=True)
+    print(f"Catch-up limit: {max_records:,}", flush=True)
 
     total_records = 0
     total_pages = 0
 
     while True:
-        page_where = where
+        remaining = max_records - total_records
 
-        if cursor_created_date and cursor_unique_key:
-            escaped_key = cursor_unique_key.replace("'", "''")
-            page_where += (
-                " AND (created_date > "
-                f"'{cursor_created_date}' OR "
-                "(created_date = "
-                f"'{cursor_created_date}' AND "
-                f"unique_key > '{escaped_key}'))"
+        # Never request more than the remaining capacity.
+        # At the limit, request one record to detect unfinished work.
+        request_limit = min(page_size, remaining) if remaining else 1
+
+        clauses = [base_where]
+
+        if last_updated_at is not None:
+            clauses.append(
+                "("
+                f":updated_at > {quote_soql(last_updated_at)} "
+                "OR ("
+                f":updated_at = {quote_soql(last_updated_at)} "
+                "AND "
+                f"unique_key > {quote_soql(str(last_unique_key))}"
+                ")"
+                ")"
             )
 
         params = {
-            "$where": page_where,
-            "$order": "created_date ASC, unique_key ASC",
-            "$limit": page_size,
+            "$select": ":*, *",
+            "$where": " AND ".join(clauses),
+            "$order": ":updated_at ASC, unique_key ASC",
+            "$limit": request_limit,
         }
 
-        response = request_with_retry(base_url, params, "NYC 311")
-
-        try:
-            save_raw(
-                "nyc311",
-                f"{run_id}_offset_{offset}.json",
-                response.content,
-            )
-            records = parse_json_response(response, "NYC 311")
-        finally:
-            response.close()
-
-        if not isinstance(records, list):
-            raise IngestionError("NYC 311: expected a JSON array of records.")
+        response = request_with_retry(base_url, params)
+        raw_content = response.content
+        records = read_response(response)
 
         if not records:
-            print("NYC 311: no more records after the current cursor.")
             break
 
-        last_record = records[-1]
-        last_created_date = last_record.get("created_date")
-        last_unique_key = last_record.get("unique_key")
+        validate_page(records, last_updated_at, last_unique_key)
 
-        if not last_created_date or last_unique_key is None:
+        if remaining == 0:
             raise IngestionError(
-                "NYC 311: the last record lacks created_date or unique_key."
+                f"Catch-up limit of {max_records:,} reached. "
+                "Checkpoint preserved; resume in the next run."
             )
 
-        cursor_created_date = str(last_created_date)
-        cursor_unique_key = str(last_unique_key)
-        next_offset = offset + len(records)
+        if len(records) > request_limit:
+            raise IngestionError(
+                "API returned more records than the requested page limit."
+            )
+
+        page_run_id = get_run_id(run_time)
+
+        saved_path = save_raw_page(
+            raw_content,
+            page_run_id,
+            offset,
+        )
+
+        last_record = records[-1]
+        last_updated_at = str(last_record[":updated_at"])
+        last_unique_key = str(last_record["unique_key"])
+
+        offset += len(records)
+        total_records += len(records)
+        total_pages += 1
 
         checkpoint_data = {
+            "version": 2,
             "config": config,
-            "cursor_created_date": cursor_created_date,
-            "cursor_unique_key": cursor_unique_key,
-            "next_offset": next_offset,
+            "window_start": window_start,
+            "last_updated_at": last_updated_at,
+            "last_unique_key": last_unique_key,
+            "next_offset": offset,
         }
-        temp_path = checkpoint_path.with_suffix(".tmp")
-        temp_path.write_text(
-            json.dumps(checkpoint_data, indent=2),
-            encoding="utf-8",
-        )
-        temp_path.replace(checkpoint_path)
 
-        total_pages += 1
-        total_records += len(records)
+        atomic_write_json(CHECKPOINT_PATH, checkpoint_data)
 
         print(
-            f"NYC 311 page {total_pages}: {len(records)} records; "
-            f"saved-file offset label={offset}; "
-            f"last record={cursor_created_date}, key={cursor_unique_key}"
+            f"Page {total_pages}: {len(records):,} records; "
+            f"total this run={total_records:,}; "
+            f"saved={saved_path.relative_to(ROOT)}",
+            flush=True,
         )
 
-        offset = next_offset
-
-        if len(records) < page_size:
-            print("NYC 311: final partial page received.")
+        if len(records) < request_limit:
             break
 
         time.sleep(0.2)
 
-    print(
-        f"NYC 311 complete for this run: {total_records} records "
-        f"across {total_pages} pages."
-    )
+    if total_records == 0 and state is None and checkpoint is None:
+        raise IngestionError(
+            "The initial NYC 311 catch-up returned zero records."
+        )
+
+    # Advance the successful watermark only after the entire query
+    # window has been downloaded and all raw pages have been saved.
+    state_data = {
+        "version": 2,
+        "config": config,
+        "watermark": run_time,
+        "last_successful_run_time": run_time,
+    }
+
+    atomic_write_json(STATE_PATH, state_data)
+
+    if CHECKPOINT_PATH.exists():
+        CHECKPOINT_PATH.unlink()
+
+    print("\nNYC 311 ingestion completed successfully.", flush=True)
+    print(f"Records saved this run: {total_records:,}", flush=True)
+    print(f"Pages saved: {total_pages}", flush=True)
+    print(f"New successful watermark: {run_time}", flush=True)
+
     return total_records, total_pages
 
 
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description="Incremental NYC 311 ingestion."
+    )
+    parser.add_argument("--run-time", default=None)
+    parser.add_argument(
+        "--start-date",
+        default=os.environ.get("START_DATE", "2025-10-12"),
+    )
+    parser.add_argument(
+        "--page-size",
+        type=int,
+        default=int(
+            os.environ.get(
+                "NYC311_PAGE_SIZE", str(DEFAULT_PAGE_SIZE)
+            )
+        ),
+    )
+    parser.add_argument(
+        "--overlap-hours",
+        type=int,
+        default=int(
+            os.environ.get(
+                "NYC311_OVERLAP_HOURS",
+                str(DEFAULT_OVERLAP_HOURS),
+            )
+        ),
+    )
+    parser.add_argument(
+        "--max-records",
+        type=int,
+        default=int(
+            os.environ.get(
+                "NYC311_MAX_CATCHUP_RECORDS",
+                str(DEFAULT_MAX_CATCHUP_RECORDS),
+            )
+        ),
+    )
 
-def main():
-    run_id = get_run_id()
+    args = parser.parse_args()
 
     try:
-        start_date, end_date = get_date_range()
+        start_date = date.fromisoformat(args.start_date)
+        run_time = get_run_time(args.run_time)
 
-        page_size = int(
-            os.environ.get("NYC311_PAGE_SIZE", "1000")
-        )
-        if not 1 <= page_size <= 50000:
+        if not 1 <= args.page_size <= MAX_PAGE_SIZE:
             raise IngestionError(
-                "NYC311_PAGE_SIZE must be between 1 and 50000."
+                f"Page size must be between 1 and {MAX_PAGE_SIZE}."
             )
 
-        nyc_url = os.environ.get(
-            "NYC311_BASE_URL", NYC311_DEFAULT_URL
+        if args.overlap_hours < 0:
+            raise IngestionError("Overlap cannot be negative.")
+
+        if args.max_records < 1:
+            raise IngestionError("Maximum records must be positive.")
+
+        base_url = os.environ.get("NYC311_BASE_URL", DEFAULT_URL)
+
+        ingest(
+            run_time=run_time,
+            start_date=start_date,
+            page_size=args.page_size,
+            overlap_hours=args.overlap_hours,
+            max_records=args.max_records,
+            base_url=base_url,
         )
 
-        RAW_DIR.mkdir(parents=True, exist_ok=True)
-
-        nyc_records, nyc_pages = ingest_nyc311(
-            nyc_url,
-            start_date,
-            end_date,
-            page_size,
-            run_id,
-        )
-
-        print("\nNYC 311 ingestion summary")
-        print("-------------------------")
-        print(f"Run ID: {run_id}")
-        print(f"NYC 311 records: {nyc_records}")
-        print(f"NYC 311 pages: {nyc_pages}")
-        print(f"Raw data directory: {RAW_DIR.relative_to(ROOT)}")
-        print("\nNYC 311 ingestion finished successfully.")
         return 0
 
-    except (IngestionError, ValueError) as exc:
-        print(f"\nINGESTION FAILED: {exc}", file=sys.stderr)
+    except (
+        IngestionError,
+        ValueError,
+        OSError,
+        requests.RequestException,
+    ) as exc:
+        print(
+            f"\nNYC 311 INGESTION FAILED: {exc}",
+            file=sys.stderr,
+            flush=True,
+        )
         return 1
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    raise SystemExit(main())

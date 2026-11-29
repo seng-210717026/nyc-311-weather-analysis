@@ -1,5 +1,5 @@
 M3 DATA QUALITY VALIDATION
-Database: /home/seymanur/projects/nyc-311-weather-analysis/data/nyc311_weather.db
+Database: /home/USER_REDACTED/projects/nyc-311-weather-analysis/data/nyc311_weather.db
 ---------------------------------------------------------------------------
 [PASS] Service-request row count: raw=3,953,178; clean=3,953,178; equal=True
 [PASS] Weather-observation row count: raw=43,800; clean=43,800; equal=True
