@@ -503,7 +503,7 @@ The database is a local, reproducible product built from the landed raw files an
 
 **Status: M5 — pipeline running on a daily schedule since 2026-11-22; acceptance evidence in progress.**
 
-**M5 — OPERATE:** As of the 2026-11-29 scheduled run, the pipeline log contained 11 run IDs across 8 UTC calendar days (2026-11-22 through 2026-11-29): six successful scheduled runs, three successful manual runs, and two failed runs. The failures were a manual ingestion failure (exit 1) and the 2026-11-28 scheduled ingestion interruption by SIGHUP (exit 129). The 2026-11-23 scheduled lock-conflict attempt (exit 75) is recorded in the wrapper log only. The 2026-11-28 manual recovery completed all four pipeline steps successfully. The 2026-11-29 scheduled run `fbf6ba0e` also completed all four pipeline steps successfully (pipeline exit 0); validation passed with zero WARN checks and `rows_added=10,699`. Its monitor returned ALARM (exit 1) solely because the historical 50-hour gap between 2026-11-22 and 2026-11-24 remained in the lookback. The seven-day pipeline-step success streak is in progress: 2026-11-29 is day 1, with six further consecutive successful scheduled pipeline runs required through 2026-12-05. This refers to successful completion of all four pipeline steps, not an all-green wrapper monitor. The two-consecutive-day missed-run recovery drill remains outstanding. See Section 15 and `docs/pipeline.md`.
+**M5 — OPERATE:** As of the 2026-12-05 scheduled run, the pipeline log contained 17 run IDs across 14 UTC calendar days (2026-11-22 through 2026-12-05): 12 successful scheduled runs, three successful manual runs, and two failed runs. The failures were a manual ingestion failure (exit 1) and the 2026-11-28 scheduled ingestion interruption by SIGHUP (exit 129). The 2026-11-23 scheduled lock-conflict attempt (exit 75) is recorded in the wrapper log only. The 2026-11-28 manual recovery completed all four pipeline steps successfully. Seven consecutive successful scheduled pipeline runs were recorded from 2026-11-29 through 2026-12-05. All four pipeline steps completed with exit code 0 on each day; this criterion does not require an all-green wrapper monitor. The two-consecutive-day missed-run recovery drill remains outstanding. See Section 15 and `docs/pipeline.md`.
 
 ## 12. Team
 
@@ -553,7 +553,7 @@ The notebook opens `data/nyc311_weather.db` in read-only mode and writes figures
 
 ## 15. Daily Pipeline — M5
 
-**Status: M5 — pipeline running on a daily schedule since 2026-11-22. The latest verified scheduled run was 2026-11-29 (`fbf6ba0e`): pipeline exit 0, monitor exit 1 due to the historical 50-hour scheduled-run gap. The seven-day pipeline-step success streak is in progress, beginning with the successful 2026-11-29 scheduled run; six further consecutive successful scheduled runs are required through 2026-12-05. The two-day missed-run recovery drill remains outstanding.**
+**Status: M5 — pipeline running on a daily schedule since 2026-11-22. The latest verified scheduled run was 2026-12-05 (`d7e28570`); all four pipeline steps completed successfully with exit code 0. The seven-day consecutive scheduled pipeline-step success requirement is complete for 2026-11-29 through 2026-12-05. The two-day missed-run recovery drill and tag-day monitor evidence remain outstanding.**
 
 M5 adds a daily fail-fast pipeline:
 
@@ -616,4 +616,4 @@ M5 evidence files currently retained:
 - `docs/evidence/m5_old_raw_reload_protection_drill.txt`
 - `docs/evidence/m5_monitor_tests.txt`
 
-The seven-day pipeline-step success streak is in progress, beginning with the successful 2026-11-29 scheduled run; it will be complete only after six further consecutive successful scheduled runs through 2026-12-05. The two-consecutive-day missed-run/recovery drill remains outstanding. The tag-day monitor output has not yet been captured; it must be saved with its complete output and exit code as `docs/evidence/m5_monitor_tag_day.txt`. M5 is therefore still in progress.
+The seven-day consecutive scheduled pipeline-step success streak is complete: all four steps succeeded on each day from 2026-11-29 through 2026-12-05. The two-consecutive-day missed-run/recovery drill remains outstanding. The tag-day monitor output has not yet been captured; it must be saved with its complete output and exit code as `docs/evidence/m5_monitor_tag_day.txt`. M5 is therefore still in progress.

@@ -394,21 +394,21 @@ FROM runs;
 
 ```
 
-**Observed query result (2026-11-29 snapshot):**
+**Observed query result (2026-12-05 snapshot):**
 
 | Metric | Result |
 |---|---|
 | First run (UTC) | `2026-11-22T13:52:35.215640Z` |
-| Last run (UTC) | `2026-11-29T19:30:02.376301Z` |
-| Run IDs | 11 |
-| UTC calendar days covered | 8 |
-| Successful scheduled runs | 6 |
+| Last run (UTC) | `2026-12-05T19:30:05.265114Z` |
+| Run IDs | 17 |
+| UTC calendar days covered | 14 |
+| Successful scheduled runs | 12 |
 | Successful manual runs | 3 |
 | Failed runs | 2 |
 
 The two failed runs both stopped during `src/ingest.py`. The 2026-11-22 manual attempt `a27506e0` exited with code `1` after approximately 1.5 seconds. A separate manual run, `b3813565`, subsequently completed all four steps successfully and its loader reported `rows_added=477,995`. Both run IDs carry the same recorded `run_time` (`2026-11-22T13:52:35.215640Z`), but their step timestamps show separate attempts. The retained evidence does not establish why the first attempt failed. The other failed run was the 2026-11-28 scheduled attempt, interrupted by SIGHUP (exit code `129`).
 
-Scheduled successes were recorded on 2026-11-22, 2026-11-24 through 2026-11-27, and 2026-11-29. On 2026-11-23 at `18:02:12Z` (21:02 Europe/Istanbul), a scheduled wrapper attempt was rejected with exit code `75` because a manual pipeline invocation (started at about `18:00:51Z`) already held the lock. The wrapper still ran the monitor after the rejected attempt; the resulting weather-completeness ALARM is explained in Section 3. No child step started, so this attempt appears only in the wrapper log, not in `pipeline_run`. The manual run that day succeeded. The next successful scheduled run occurred on 2026-11-24 at `19:30:05Z`; the gap from the previous scheduled success at `2026-11-22T17:30:04Z` was approximately 50 hours, exceeding the monitor's 36-hour threshold.
+At the 2026-11-29 snapshot, scheduled successes had been recorded on 2026-11-22, 2026-11-24 through 2026-11-27, and 2026-11-29. On 2026-11-23 at `18:02:12Z` (21:02 Europe/Istanbul), a scheduled wrapper attempt was rejected with exit code `75` because a manual pipeline invocation (started at about `18:00:51Z`) already held the lock. The wrapper still ran the monitor after the rejected attempt; the resulting weather-completeness ALARM is explained in Section 3. No child step started, so this attempt appears only in the wrapper log, not in `pipeline_run`. The manual run that day succeeded. The next successful scheduled run occurred on 2026-11-24 at `19:30:05Z`; the gap from the previous scheduled success at `2026-11-22T17:30:04Z` was approximately 50 hours, exceeding the monitor's 36-hour threshold.
 
 On 2026-11-28, scheduled run `8a867124` was interrupted by SIGHUP during `src/ingest.py`. Weather ingestion had completed and saved `data/raw/weather/20261128T193002Z_weather_unix.json`, but NYC 311 ingestion had not completed. The wrapper log ends after the NYC 311 ingestion header, within about a minute of the start, and contains no "Page 1" line; that line is printed only after a page has been saved and the checkpoint written. No raw NYC 311 page with this run's timestamp exists. The runner terminated the process group, logged exit code `129`, and released the lock (the later manual run acquired it without conflict). The successful watermark was unchanged. The cause of the SIGHUP has not been established. Because no page was saved, and the checkpoint is written only after a page is saved, this attempt is not expected to have left a checkpoint (not independently verified). Load, clean, and validation did not run. The successful NYC 311 watermark remained `2026-11-27T19:30:05.380056Z`.
 
@@ -416,7 +416,7 @@ Manual recovery run `304c0e43` started on 2026-11-28 at `22:33:59Z` (2026-11-29 
 
 On 2026-11-29, scheduled run `fbf6ba0e` completed all four pipeline steps successfully with pipeline exit code `0`. Validation passed all STOP checks with zero WARN checks. The load-volume measurement reported `rows_added=10,699`. The wrapper monitor returned exit code `1` because the historical 50-hour gap between the 2026-11-22 and 2026-11-24 scheduled successes remained in its lookback; the other three monitor checks passed. This is a successful pipeline run with a historical monitor ALARM, not a pipeline failure. The 2026-11-29 run is the first successful day in the current consecutive scheduled-run sequence.
 
-These incidents are operational history, not the deliberate two-consecutive-day missed-run recovery drill. At the 2026-11-29 snapshot, that drill remains outstanding. The seven-day pipeline-step success streak is in progress: 2026-11-29 is day 1, with six further consecutive successful scheduled pipeline runs required through 2026-12-05. This streak means all four pipeline steps complete successfully with exit code 0; it does not require the wrapper monitor to be ALARM-free. The 2026-11-29 monitor still reported the historical 50-hour scheduled-run gap.
+These incidents are operational history, not the deliberate two-consecutive-day missed-run recovery drill. That drill remains outstanding. Seven consecutive successful scheduled pipeline runs were recorded from 2026-11-29 through 2026-12-05, completing the seven-day pipeline-step success requirement. The corresponding run IDs are `fbf6ba0e` (Nov 29), `6b3a1c87` (Nov 30), `c9339009` (Dec 1), `4268e11e` (Dec 2), `94685ad6` (Dec 3), `3f9c006e` (Dec 4), and `d7e28570` (Dec 5). Each run completed all four pipeline steps with exit code 0. The requirement concerns pipeline-step success and does not require the wrapper monitor to be ALARM-free. The 2026-11-29 monitor still reported the historical 50-hour scheduled-run gap.
 
 ### Drills
 
