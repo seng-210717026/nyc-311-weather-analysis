@@ -43,3 +43,73 @@ metadata may legitimately produce different hashes.
 - `m3_atomicity_test.txt`: temporary-database injected-failure rollback test.
 
 The production SQLite database and raw M1 files are excluded from Git. Submit the built database separately and include the raw-data ZIP if required by the course system.
+
+## M5 Evidence and Reproduction Notes
+
+M5 evidence is divided into automated tests, historical isolated drills,
+and run-specific operational records. Run commands from the repository
+root under Linux/WSL.
+
+### Automated tests that can be rerun
+
+These tests use temporary databases, projects, or child processes.
+They do not use the production database, raw archive, or watermark.
+
+```bash
+.venv/bin/python src/checks.py
+.venv/bin/python src/test_m5_monitor.py
+.venv/bin/python src/test_m5_process_group_interrupt.py
+.venv/bin/python src/test_m5_process_group_timeout.py
+```
+The process-group tests require Linux process behaviour and /proc.
+The monitor and process-group test outputs are retained under
+`docs/evidence/`. The loader checks can be rerun with the command above;
+their recorded passing output is `checks.txt`.
+
+### Actual loader transaction rollback
+`src/checks.py` tests the real `load_dataset()` implementation from
+`src/load.py` using synthetic raw fixtures and a temporary SQLite database.
+It injects invalid weather data, expects `LoadError`, and compares row counts
+and content hashes across all nine tables. It also verifies that a request
+inserted earlier in the failed transaction is rolled back.
+
+The passing result is recorded in `checks.txt`. This is the direct loader
+rollback test; the M5 runner step-failure drill uses a synthetic child loader
+and does not exercise `src/load.py`.
+
+`atomicity-mutation-test.txt` is a negative test showing that the test detects
+broken rollback behaviour. It is not the normal passing test.
+
+### Historical M5 drills without retained harness scripts
+
+The following files document isolated drills whose original temporary
+harness scripts and exact shell commands were not retained. They are
+historical evidence, not one-command reproduction tests.
+
+- `m5_credential_failure_drill.txt` — mocked HTTP 403 responses for both
+  public clients; not a real invalid-API-key test.
+- `m5_step_failure_rollback_drill.txt` — synthetic runner child-step failure.
+  It tests runner failure propagation, not the real loader.
+- `m5_step_timeout_drill.txt` — temporary runner copy with a reduced timeout.
+- `m5_concurrent_run_lock_drill.txt` — two isolated runner processes competing
+  for the lock.
+- `m5_old_raw_reload_protection_drill.txt` — real loader executed twice against
+  temporary synthetic raw data and a temporary database.
+
+The process-group interruption and timeout drills are reproducible with
+the automated test scripts listed above.
+
+### Run-specific and rebuild evidence
+
+These files preserve outcomes from specific executions. They are records,
+not standalone test runners.
+
+- `m5_reproducibility.txt`
+- `m5_cold_rebuild.txt`
+- `m5_m4_fresh_build.txt`
+- `m5_missed_run_recovery.txt`
+- `m5_monitor_tests.txt`
+- `m5_monitor_pre_schedule_20261210.txt`
+- `m5_monitor_tag_day.txt`
+
+The earlier milestone evidence is documented in the M1-M3 sections above.

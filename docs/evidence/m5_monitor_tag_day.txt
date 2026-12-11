@@ -1,0 +1,12 @@
+M5 PIPELINE MONITOR
+=================================================================
+Monitor time (UTC): 2026-12-10T21:43:52.416551+00:00
+-----------------------------------------------------------------
+[PASS] Last successful scheduled run: last successful scheduled run=2026-12-10T19:30:02.540217Z; age=2.2 hours
+[ALARM] Scheduled run gaps: scheduled-run gap=72.0 hours between 2026-12-06T19:30:02.768295+00:00 and 2026-12-09T19:30:02.237396+00:00; threshold=36 hours
+[PASS] Weather completeness: 5 boroughs × 168 UTC hours complete from 2026-11-28 through 2026-12-04
+[PASS] Weather freshness: latest observation age by borough is within 8 days; maximum=5.74 days
+-----------------------------------------------------------------
+MONITOR ALARM: 1 check(s) require attention.
+
+MONITOR_EXIT_CODE=1

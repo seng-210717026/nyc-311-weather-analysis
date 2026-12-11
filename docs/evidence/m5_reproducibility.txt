@@ -1,0 +1,40 @@
+M5 REPRODUCIBILITY TEST
+=======================
+Shared pipeline run time (UTC): 2026-12-05T19:30:05.265114Z
+Mode: --skip-ingest (offline rebuild)
+Input: same retained raw archive and selected weather snapshot
+Build 1 database: /tmp/m5-repro-20261206/nyc311_weather.db
+Build 1 run ID: 0b8a259a
+Build 2 database: /tmp/m5-repro-20261206/nyc311_weather_second.db
+Build 2 run ID: 4031fa03
+
+Both runner executions completed with exit code 0.
+Both executions completed LOAD, CLEAN and VALIDATE.
+All validation STOP checks passed in both builds.
+A load-volume WARN was emitted because the full rebuild inserted
+4,606,783 fact rows; this did not fail validation.
+
+TABLE-BY-TABLE COMPARISON
+------------------------
+PASS: agencies: 16 rows; SHA-256 61e63157c63278d7a2d8480918c2795846c41ff4328f0c5a7ea3249f2857f9e1
+PASS: boroughs: 6 rows; SHA-256 01fb65fb3a242ddeaacbe1c74d5a03da1a2072282f144372115370b7eef2fc96
+PASS: complaint_types: 194 rows; SHA-256 fc1bcb1bb4aa8d944777b9c414fdc69fec45c62f4fea132cfcdb6d7ed1d5c7c3
+PASS: quarantine_records: 0 rows; SHA-256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+PASS: request_statuses: 7 rows; SHA-256 21e649c6497b2d44c395c03c3ef4e0eb98446685d0c5d33d9d3d5721d62b4d12
+PASS: service_requests: 4557098 rows; SHA-256 37bf1e797f430d8a99d79177674d5109cc9af3c83cd52839584175c61c298c2a
+PASS: submission_channels: 5 rows; SHA-256 e54d7d7fb41f10b60929608a4e5b5892d84f255da80fc0e2b6928eeb8d3930c6
+PASS: weather_locations: 5 rows; SHA-256 e49830762206000dee2ef77d4b6cb42b7c5cb2ec410e22b6fc4d60fec97f58c8
+PASS: weather_observations: 49685 rows; SHA-256 f4987c1254d2c778477bd015cc50fbe82bc70bb102efd180966a016bcb518476
+
+Compared tables: 9
+Result: ALL TABLE ROW COUNTS AND SHA-256 HASHES MATCH.
+REPRODUCIBILITY TEST: PASS
+
+Both builds used temporary databases under /tmp.
+The production analytical database, raw archive, and ingestion
+watermark/checkpoint were not used as write targets.
+
+Run-log records (run_id, steps, failed steps):
+0b8a259a: 3 steps, 0 failed
+4031fa03: 3 steps, 0 failed
+d7e28570: 4 steps, 0 failed

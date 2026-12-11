@@ -71,23 +71,22 @@ invoked by the shell wrapper after the runner finishes.
 | Cleaning | Transactional full rebuild; fixed thresholds derived from the M3 profiling period, 2025-10-12 through 2026-10-11 | Keeps the clean layer reproducible and independent of the pipeline clock |
 | The clock | One shared timezone-aware UTC `--run-time`; the runner defaults it to the time captured at startup | Gives ingestion and validation the same time boundary and supports reproducible runs |
 
-As measured on 2026-11-28, the NYC 311 archive contained 447 raw page files and occupied approximately 11 GB. The loader reads all these pages on each run rather than relying on a database-only incremental append. Across the five scheduled-run observations in the table below, median loading time was approximately 14.1 minutes. This is an early operational sample, not a performance guarantee.
+As measured on 2026-12-11, the retained NYC 311 raw archive contained 664 files and occupied approximately 18 GB. The loader replays all retained NYC 311 JSON pages on each run, rather than relying on a database-only incremental append. It also loads the newest weather snapshot. The file inventory is a storage measurement, not a unique-request count: retained snapshots and overlapping extraction windows can contain multiple versions of the same request.
 
-### Full-reload volume and timeout projection
+### Full-reload volume and observed step durations
 
-The following observations pair the total NYC 311 raw records reported by each scheduled log with the corresponding successful `src/load.py` duration in `pipeline_log.db`.
+The following measurements are calculated from successful step records in `pipeline_log.db`, using `finished_at - started_at`. They summarize both scheduled and manual successful executions; they are not scheduled-run-only statistics. P90 uses the nearest-rank method. Three successful manual runs used `--skip-ingest`, so they contribute to the load, clean, and validation samples but not to the ingestion sample.
 
-| Scheduled run date | NYC raw records seen | Load duration |
-|---|---:|---:|
-| 2026-11-22 | 5,460,723 | 8.55 minutes |
-| 2026-11-24 | 6,002,853 | 13.06 minutes |
-| 2026-11-25 | 6,519,815 | 14.55 minutes |
-| 2026-11-26 | 7,041,083 | 18.13 minutes |
-| 2026-11-27 | 7,569,932 | 14.12 minutes |
+| Pipeline step | Successful executions | Median | P90 | Maximum |
+|---|---:|---:|---:|---:|
+| `src/ingest.py` | 18 | 10.27 min | 67.40 min | 103.64 min |
+| `src/load.py` | 21 | 16.69 min | 21.92 min | 27.04 min |
+| `src/clean.py` | 21 | 24.49 min | 31.57 min | 32.82 min |
+| `src/validate.py` | 21 | 1.20 min | 1.60 min | 2.15 min |
 
-A linear regression of load duration against raw record count across these five observations estimates the four-hour load timeout boundary at approximately 79.8 million records (`R² ≈ 0.56`). The latest three routine daily archive increases averaged approximately 522,360 records per day. If that growth rate and the fitted relationship continue, the projected timeout boundary would be reached around 2027-04-14, approximately 138 days after the 2026-11-27 observation.
+The most recent successful scheduled load took approximately 17.6 minutes on 2026-12-10 (`7fca3516`). The preceding recovery load on 2026-12-09 (`d509bd12`) took approximately 25.0 minutes. This variation is one reason not to infer a fixed capacity boundary from a simple linear fit.
 
-This is a rough extrapolation, not a capacity guarantee. It is based on only five scheduled runs, and the observed load durations are not strictly monotonic with record count. The measured raw archive occupied approximately 12 GB on 2026-11-29. The previous day's archive measurement was approximately 11 GB (2026-11-28). Both figures are rounded human-readable sizes from separate observations; their difference is not a reliable daily growth-rate estimate and should not be extrapolated into a fixed future disk requirement. Continue monitoring free disk space because the retained raw archive grows and the loader replays it on every run. Reassess the projection as additional run data becomes available; disk usage and load duration may grow at different rates.
+The earlier four-hour timeout date projection has been withdrawn. The available observations do not support a reliable calendar-date forecast: successful runs include different execution modes and ingestion windows, while the loader replays the retained archive. Continue monitoring archive storage and actual step durations; reassess capacity using a larger and consistently classified set of measurements.
 
 The loader derives `retrieved_at` from the shared UTC pipeline `run_time` embedded in each raw filename; it does not represent the actual wall-clock time when the file was downloaded. The source field `:updated_at` determines the NYC 311 extraction window and ordering; it is not retained as a column in `service_requests` and is not the loader's version-comparison field. The schema's `resolution_action_updated_at_utc` is a separate timestamp and must not be confused with Socrata's system `:updated_at` field. The UPSERT condition compares the incoming run-time-derived `retrieved_at` with the value already stored. A manually supplied historical `--run-time` produces an earlier filename timestamp, but the guarded UPSERT prevents it from replacing a version with a later stored `retrieved_at`.
 
@@ -387,23 +386,23 @@ SELECT
     COUNT(DISTINCT substr(run_time, 1, 10)) AS run_days,
     SUM(scheduled = 1 AND steps = 4 AND failures = 0)
         AS successful_scheduled,
-    SUM(scheduled = 0 AND steps = 4 AND failures = 0)
+    SUM(scheduled = 0 AND steps IN (3, 4) AND failures = 0)
         AS successful_manual,
     SUM(failures > 0) AS failed_runs
 FROM runs;
 
 ```
 
-**Observed query result (2026-12-05 snapshot):**
+**Observed query result (2026-12-10 snapshot):**
 
 | Metric | Result |
 |---|---|
 | First run (UTC) | `2026-11-22T13:52:35.215640Z` |
-| Last run (UTC) | `2026-12-05T19:30:05.265114Z` |
-| Run IDs | 17 |
-| UTC calendar days covered | 14 |
-| Successful scheduled runs | 12 |
-| Successful manual runs | 3 |
+| Last run (UTC) | `2026-12-10T19:30:02.540217Z` |
+| Run IDs | 23 |
+| UTC calendar days covered | 17 |
+| Successful scheduled runs | 15 |
+| Successful manual runs | 6 |
 | Failed runs | 2 |
 
 The two failed runs both stopped during `src/ingest.py`. The 2026-11-22 manual attempt `a27506e0` exited with code `1` after approximately 1.5 seconds. A separate manual run, `b3813565`, subsequently completed all four steps successfully and its loader reported `rows_added=477,995`. Both run IDs carry the same recorded `run_time` (`2026-11-22T13:52:35.215640Z`), but their step timestamps show separate attempts. The retained evidence does not establish why the first attempt failed. The other failed run was the 2026-11-28 scheduled attempt, interrupted by SIGHUP (exit code `129`).
@@ -416,16 +415,45 @@ Manual recovery run `304c0e43` started on 2026-11-28 at `22:33:59Z` (2026-11-29 
 
 On 2026-11-29, scheduled run `fbf6ba0e` completed all four pipeline steps successfully with pipeline exit code `0`. Validation passed all STOP checks with zero WARN checks. The load-volume measurement reported `rows_added=10,699`. The wrapper monitor returned exit code `1` because the historical 50-hour gap between the 2026-11-22 and 2026-11-24 scheduled successes remained in its lookback; the other three monitor checks passed. This is a successful pipeline run with a historical monitor ALARM, not a pipeline failure. The 2026-11-29 run is the first successful day in the current consecutive scheduled-run sequence.
 
-These incidents are operational history, not the deliberate two-consecutive-day missed-run recovery drill. That drill remains outstanding. Seven consecutive successful scheduled pipeline runs were recorded from 2026-11-29 through 2026-12-05, completing the seven-day pipeline-step success requirement. The corresponding run IDs are `fbf6ba0e` (Nov 29), `6b3a1c87` (Nov 30), `c9339009` (Dec 1), `4268e11e` (Dec 2), `94685ad6` (Dec 3), `3f9c006e` (Dec 4), and `d7e28570` (Dec 5). Each run completed all four pipeline steps with exit code 0. The requirement concerns pipeline-step success and does not require the wrapper monitor to be ALARM-free. The 2026-11-29 monitor still reported the historical 50-hour scheduled-run gap.
+Seven consecutive successful scheduled pipeline runs were recorded from 2026-11-29 through 2026-12-05, completing the seven-day pipeline-step success requirement. The corresponding run IDs are `fbf6ba0e` (Nov 29), `6b3a1c87` (Nov 30), `c9339009` (Dec 1), `4268e11e` (Dec 2), `94685ad6` (Dec 3), `3f9c006e` (Dec 4), and `d7e28570` (Dec 5). Each run completed all four pipeline steps with exit code 0. The requirement concerns pipeline-step success and does not require the wrapper monitor to be ALARM-free. The 2026-11-29 monitor still reported the historical 50-hour scheduled-run gap.
+
+#### Deliberate missed-schedule and recovery drill (2026-12-07 to 2026-12-09)
+
+The daily task was deliberately disabled for the 2026-12-07 and 2026-12-08 scheduled windows, then resumed for the 2026-12-09 run. The pre-drill monitor snapshot (2026-12-06 21:37:30Z) showed all four checks passing. No scheduled wrapper logs were present for the two deliberately missed dates.
+
+Scheduled recovery run `d509bd12` started at `2026-12-09T19:30:02.237396Z`. It advanced the source watermark from `2026-12-06T19:30:02.768295Z`, added 55,581 service requests and 360 weather observations, and quarantined zero records. Load, clean, and validation completed successfully; all STOP checks passed with zero WARN checks. The pipeline exited `0`.
+
+The post-recovery monitor (2026-12-09 21:34:54Z) passed last-success, weather-completeness, and weather-freshness checks, but raised the scheduled-gap ALARM for the 72-hour interval between scheduled attempts (threshold: 36 hours). The monitor exited `1`. This is the expected detection of the missed schedule; it does not indicate that the recovery pipeline failed. The before/after monitor output and recovery counts are retained in `docs/evidence/m5_missed_run_recovery.txt`.
+
+### Rebuild, reproducibility, and notebook compatibility evidence
+
+The following isolated tests provide supporting evidence for rebuilding and
+reproducing the analytical database:
+
+- `docs/evidence/m5_reproducibility.txt` records two `--skip-ingest` runs
+  using the same landed raw files and identical `run_time` values. The
+  resulting row counts and SHA-256 hashes matched across all nine tables.
+- `docs/evidence/m5_cold_rebuild.txt` records a cold build into a new,
+  empty database. Its nine table row counts and SHA-256 hashes matched the
+  reproducibility baseline.
+- `docs/evidence/m5_m4_fresh_build.txt` records successful execution of all
+  15 M4 notebook code cells against an isolated copy of the cold-build
+  database, with zero execution errors and eight generated figures.
+- `docs/evidence/m5_missed_run_recovery.txt` records the deliberate
+  two-day missed-schedule drill, the subsequent successful recovery run,
+  and before/after monitor results.
+
+These tests used temporary databases and directories; they did not modify
+the production analytical database, raw archive, or saved watermark.
 
 ### Drills
 
-The following evidence files are stored under `docs/evidence/`.
+The following evidence files are stored under `docs/evidence/`. See [Evidence Index and Reproduction Notes](evidence/README.md) for automated test commands, historical drill descriptions, and evidence classifications.
 
 | Drill | Evidence | Result and scope |
 |---|---|---|
 | Access denied | `m5_credential_failure_drill.txt` | PASS. HTTP 403 was simulated with mocked responses for both public clients. Each client failed immediately; the isolated runner stopped at ingestion. Neither public API requires an API key, so this is not a real wrong-key test. |
-| Step failure and database unchanged | `m5_step_failure_rollback_drill.txt` | PASS. An isolated synthetic loader began a SQLite transaction, changed a sentinel value, and exited before commit with code 21. SQLite rolled back the uncommitted change; the runner preserved code 21 and stopped later steps. |
+| Step failure and database unchanged | `m5_step_failure_rollback_drill.txt` | PASS. A synthetic child loader changed a value in a temporary SQLite transaction, then exited before commit with code 21. This verifies runner failure propagation and rollback of uncommitted work; it does not exercise src/load.py. The real loader transaction rollback is tested separately by src/checks.py using temporary raw fixtures and a temporary database. All nine table states remained unchanged after an injected LoadError, as recorded in docs/evidence/checks.txt. |
 | Step timeout | `m5_step_timeout_drill.txt` | PASS. A temporary copy of the runner used a one-second load timeout against a synthetic ten-second sleep. The runner returned and logged code 124. |
 | Process-group timeout | `m5_process_group_timeout_drill.txt` | PASS. A synthetic loader spawned a grandchild that ignored SIGTERM; the runner terminated the complete process group and returned 124. |
 | Process-group interruption | `m5_process_group_interrupt_drill.txt` | PASS. SIGTERM was sent while a loader and grandchild were active. Both were terminated, the interrupted step was logged with exit code 143, later steps did not run, and the lock was removed. |
@@ -434,9 +462,21 @@ The following evidence files are stored under `docs/evidence/`.
 
 The seven completed failure drills use isolated temporary directories and databases except for the old-raw-file drill, which deliberately executes the real loader against a temporary database and synthetic raw fixtures. None of these drills uses or changes the production analytical database, raw archive, or saved watermark.
 
+### Monitor test evidence
+
+The isolated monitor test suite exercises all four health checks in passing and alarming conditions and verifies the monitor's expected exit codes. The test output is retained in `docs/evidence/m5_monitor_tests.txt`; reproduce it from the repository root with:
+
+```bash
+.venv/bin/python src/test_m5_monitor.py
+```
+
 ### Tag-day monitor evidence
 
-The tag-day monitor output has not yet been captured. On the actual tagging day, run `.venv/bin/python src/monitor.py` and save its complete output as `docs/evidence/m5_monitor_tag_day.txt`. Preserve the exit code and all check results; explain any ALARM rather than presenting it as a successful check.
+The tag-day standalone monitor was executed on 2026-12-11 at 00:43:52 Europe/Istanbul (`2026-12-10T21:43:52Z`). It returned exit code `1`. The last successful scheduled run check passed (age 2.2 hours). Weather completeness passed for five boroughs and 168 UTC hours per borough from 2026-11-28 through 2026-12-04. Weather freshness passed with a maximum borough age of 5.74 days. The only ALARM was the 72-hour scheduled-run gap between 2026-12-06 and 2026-12-09 (36-hour threshold), caused by the deliberate missed-schedule drill documented above. This historical gap alarm does not indicate a failure of the 2026-12-10 pipeline run.
+
+The 2026-12-10 scheduled run `7fca3516` completed all four pipeline steps successfully with exit code `0`. It added 12,040 service requests and 120 weather observations, quarantined zero records, and passed all validation STOP checks with zero WARN checks. Its wrapper monitor also reported only the scheduled-gap ALARM; last-success, weather-completeness, and weather-freshness checks passed.
+
+The pre-schedule monitor snapshot from 2026-12-10 (`docs/evidence/m5_monitor_pre_schedule_20261210.txt`) had reported 120 missing borough-hour observations after the New York completeness window advanced but before the daily weather refresh. After the scheduled ingestion, the completeness check passed for the full seven-day window. The complete tag-day monitor output and exit code are retained in `docs/evidence/m5_monitor_tag_day.txt`.
 
 ## 5. What can still go wrong
 

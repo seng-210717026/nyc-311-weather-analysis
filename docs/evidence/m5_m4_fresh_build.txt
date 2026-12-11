@@ -1,0 +1,52 @@
+M5 / M4 FRESH-BUILD COMPATIBILITY TEST
+=====================================
+
+Result: PASS
+
+Purpose
+-------
+Verify that the M4 exploratory notebook executes successfully against a
+database created from scratch by the M5 --skip-ingest pipeline.
+
+Test isolation
+--------------
+The test used an isolated temporary directory:
+  /tmp/m5-m4-fresh-test/
+
+The database was a SQLite Backup API copy of the successful M5 cold-rebuild
+database:
+  Source: /tmp/m5-repro-20261206/cold_rebuild.db
+  Test copy: /tmp/m5-m4-fresh-test/data/nyc311_weather.db
+
+The source and copied databases both passed SQLite integrity_check.
+The backup preserved the source database size and contained 13 tables.
+
+Execution
+---------
+The notebook was executed with nbconvert, writing its executed copy to the
+temporary test directory rather than overwriting the repository notebook.
+
+Notebook:
+  notebooks/m4_eda.ipynb
+
+Execution command:
+  .venv/bin/jupyter nbconvert --to notebook --execute \
+    --output m4_eda_executed.ipynb \
+    --output-dir /tmp/m5-m4-fresh-test/notebooks \
+    /tmp/m5-m4-fresh-test/notebooks/m4_eda.ipynb
+
+Verified results
+----------------
+- Code cells: 15
+- Executed code cells: 15
+- Execution errors: 0
+- Cold-rebuild database used: Yes
+- Database opened read-only: Yes
+- Figures generated: 8
+- Overall result: M4 FRESH-BUILD TEST: PASS
+
+Scope and limitations
+---------------------
+This test verifies notebook compatibility with the M5 cold-rebuild database.
+It does not modify the production analytical database, raw archive, saved
+watermark, or repository figure files.

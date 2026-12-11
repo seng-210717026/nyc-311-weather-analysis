@@ -2,7 +2,7 @@
 
 This document records the provenance, scope, access method, and known limitations of the two data sources used in the NYC 311 Service Requests and Weather Analysis project.
 
-**Last updated:** 2026-11-29 (source data verified on 2026-10-11; M2 database checks performed on 2026-10-23)
+**Last updated:** 2026-12-11 (source data verified on 2026-10-11; M2 database checks performed on 2026-10-23)
 
 ## Source 1: NYC 311 Service Requests
 
@@ -45,7 +45,7 @@ This document records the provenance, scope, access method, and known limitation
 - **api_url:** <https://archive-api.open-meteo.com/v1/archive>
 - **access_method:** Public HTTP GET API; query parameters specify coordinates, dates, and hourly variables.
 - **data_nature:** The historical archive is based on gridded model/reanalysis data, so the hourly values are modelled estimates for each coordinate point, not direct station measurements.
-- **retrieval_script:** `src/ingest_weather.py` (also run by the pipeline entry point `src/ingest.py`). Derived files were produced by the legacy M1/M2 utility `src/process_weather.py`. It is not part of the M5 pipeline and expects the fixed M1 date range, so it is expected to exit with a date-coverage error on the extended M5 snapshot (not re-tested).
+- **retrieval_script:** `src/ingest_weather.py` (also run by the pipeline entry point `src/ingest.py`). Derived files were produced by the legacy M1/M2 utility `src/process_weather.py`. It is not part of the M5 pipeline and expects the fixed M1 date range. An isolated test against the 2026-12-10 M5 weather snapshot exited with code 1 on the expected Bronx date-coverage mismatch (2025-10-11 to 2026-12-04; 420 distinct dates); this is a legacy utility limitation, not an M5 pipeline failure.
 - **retrieval_parameters (M1 historical):** One request for all five points; `timezone=America/New_York`; `timeformat=unixtime`; temperature in °C, wind speed in km/h, precipitation in mm; hourly variables `temperature_2m`, `relative_humidity_2m`, `precipitation`, `weather_code`, `wind_speed_10m`, `wind_direction_10m`, `cloud_cover`.
 - **M5 retrieval_parameters:** One archive request for all five borough points and seven hourly variables; `timezone=America/New_York`; `timeformat=unixtime`; request starts one local day before `START_DATE` as a boundary buffer and ends six New York local calendar days behind the shared UTC `run_time`. The raw response is preserved; `src/load.py` trims the preceding-day buffer before loading analytical observations.
 - **requested_points:** Bronx (40.8448, -73.8648); Brooklyn (40.6782, -73.9442); Manhattan (40.7831, -73.9712); Queens (40.7282, -73.7949); Staten Island (40.5795, -74.1502). The processing script assigns borough names to the response locations by their order, matching the order of the request.

@@ -8,7 +8,7 @@
 | M2 | STORE | Complete | §10, [`docs/M2-Report.md`](docs/M2-Report.md) |
 | M3 | CLEAN | Complete | §13, [`docs/M3-Report.md`](docs/M3-Report.md) |
 | M4 | EXPLORE | Complete | §14, [`docs/eda_report.md`](docs/eda_report.md) |
-| M5 | OPERATE | In progress | §15, [`docs/pipeline.md`](docs/pipeline.md) |
+| M5 | OPERATE | Complete | §15, [`docs/pipeline.md`](docs/pipeline.md) |
 
 **Contents:** 1 Project Overview · 2 Date Range and Variables · 3 Data Sources · 4 Historical M1 Snapshot Status · 5 Repository Structure · 6 Requirements · 7 Setup and Execution · 8 Historical Validation and Join Strategy (M1–M4) · 9 Historical M1 Snapshot Limitations · 10 M2 Schema and Database Load · 11 Current Status · 12 Team · 13 Data Quality (M3) · 14 Exploration (M4) · 15 Daily Pipeline (M5)
 
@@ -132,6 +132,7 @@ nyc-311-weather-analysis/
 │   └── nyc311_weather.db            # Generated SQLite database; excluded from Git
 ├── docs/
 │   ├── evidence/                    # M1–M5 test outputs and run evidence
+│   │   └── README.md
 │   ├── sources.md
 │   ├── pipeline.md
 │   ├── M1-Report.md
@@ -236,7 +237,7 @@ individually.
 
 ### Historical M1/M2 weather workflow (legacy)
 
-The original standalone M1/M2 command sequence is retained as historical context but is not reproduced as an executable instruction. The current ingestion CLI requires an explicit `--run-time`; routine M5 ingestion is launched by the runner. `src/process_weather.py` is a legacy post-processing utility and is not part of M5.
+The original standalone M1/M2 command sequence is retained as historical context but is not reproduced as an executable instruction. The current ingestion CLI requires an explicit `--run-time`; routine M5 ingestion is launched by the runner. `src/process_weather.py` is a legacy post-processing utility and is not part of M5. It was tested in isolation against the 2026-12-10 weather snapshot and exited with code 1 on the expected Bronx date-coverage mismatch: the utility retains the fixed M1 date range and does not support the extended M5 snapshot.
 
 
 
@@ -501,9 +502,9 @@ The database is a local, reproducible product built from the landed raw files an
 
 **M4 — EXPLORE:** The executed notebook, eight figures and the exploratory report are complete; findings are labelled exploratory. See Section 14 and [`docs/eda_report.md`](docs/eda_report.md).
 
-**Status: M5 — pipeline running on a daily schedule since 2026-11-22; acceptance evidence in progress.**
+**Status: M5 — Complete. Daily pipeline operational since 2026-11-22; reproducibility, cold rebuild, missed-run recovery, failure drills, and tag-day monitor evidence are documented.**
 
-**M5 — OPERATE:** As of the 2026-12-05 scheduled run, the pipeline log contained 17 run IDs across 14 UTC calendar days (2026-11-22 through 2026-12-05): 12 successful scheduled runs, three successful manual runs, and two failed runs. The failures were a manual ingestion failure (exit 1) and the 2026-11-28 scheduled ingestion interruption by SIGHUP (exit 129). The 2026-11-23 scheduled lock-conflict attempt (exit 75) is recorded in the wrapper log only. The 2026-11-28 manual recovery completed all four pipeline steps successfully. Seven consecutive successful scheduled pipeline runs were recorded from 2026-11-29 through 2026-12-05. All four pipeline steps completed with exit code 0 on each day; this criterion does not require an all-green wrapper monitor. The two-consecutive-day missed-run recovery drill remains outstanding. See Section 15 and `docs/pipeline.md`.
+**M5 — OPERATE:** As of the 2026-12-10 scheduled run, the pipeline log contained 23 run IDs across 17 UTC calendar days (2026-11-22 through 2026-12-10): 15 successful scheduled runs, six successful manual runs, and two failed runs. The failures were a manual ingestion failure (exit 1) and the 2026-11-28 scheduled ingestion interruption by SIGHUP (exit 129). The 2026-11-23 scheduled lock-conflict attempt (exit 75) is recorded in the wrapper log only. Seven consecutive successful scheduled pipeline runs were recorded from 2026-11-29 through 2026-12-05. The deliberate 2026-12-07 and 2026-12-08 missed-schedule drill was followed by successful recovery on 2026-12-09 (`d509bd12`). The 2026-12-10 scheduled run (`7fca3516`) also succeeded with exit code 0, adding 12,040 service requests and 120 weather observations with zero quarantined records; all validation STOP checks passed and WARN checks were zero. The tag-day monitor passed last-success, weather-completeness, and freshness checks, and raised only the documented 72-hour scheduled-gap ALARM from the deliberate missed-run drill. See Section 15, `docs/pipeline.md`, and the M5 evidence files.
 
 ## 12. Team
 
@@ -515,7 +516,7 @@ The database is a local, reproducible product built from the landed raw files an
 Profiling identified 82,051 requests with both coordinates missing. Of these, 3,684 (about 4.5%) are in the UNSPECIFIED group; the remaining 78,367 belong to the five named boroughs. The investigation also found 797 creation timestamps without a unique UTC instant and chronological inconsistencies in closed and resolution-update timestamps.
 Borough-specific IQR fences flagged 518 high-precipitation and 784 high-wind observations; these unusual but plausible values were retained.
 The cleaned layer preserves raw values, records cleaned values and explicit flags, and maintains the same 3,953,178 request rows and 43,800 weather rows as M2.
-At M3 milestone validation, five STOP checks passed and three WARN checks documented source coverage and analytical limitations. These are historical M3 results, not current M5 validation counts. On 8 November 2026, the latest request dates were 29 days old for the five named boroughs and 30 days old for UNSPECIFIED. Source lag at extraction was approximately 33 hours and 9 minutes; the stored snapshot was approximately 28 days old. These are distinct freshness measurements.
+At M3 milestone validation, five STOP checks passed and three WARN checks documented source coverage and analytical limitations. These are historical M3 results, not current M5 validation counts. On 8 November 2026, the latest request dates were 29 days old for the five named boroughs and 30 days old for UNSPECIFIED. The latest request timestamp (2026-10-10 03:03:53 America/New_York; 2026-10-10T07:03:53Z) precedes the latest service-request file retrieval timestamp (2026-10-11T16:13:02.789888Z) by approximately 33 hours and 9 minutes. This compares the latest source-event timestamp with the final file retrieval in the snapshot; it is not the elapsed time from the first page download or an individual-record latency. The stored snapshot was approximately 28 days old. These are distinct freshness measurements.
 
 Read the [M3 Milestone Report](docs/M3-Report.md) for the implementation and test summary, and the [detailed Cleaning Report](docs/cleaning_report.md) for the data-quality investigation.
 
@@ -543,7 +544,7 @@ The M4 analysis uses 363 complete local dates (12 October 2025–9 October 2026)
 
 ### Re-run the M4 notebook
 
-The notebook can be executed against the current local database after a successful M5 rebuild. This step does not rebuild or clean the database. Compatibility with the expanded M5 data has not yet been re-verified; the rerun remains an outstanding reproducibility check.
+The notebook was executed successfully against an isolated copy of the M5 cold-rebuild database. All 15 code cells completed with zero errors, the database was opened read-only, and all eight figures were generated. The test output is retained in `docs/evidence/m5_m4_fresh_build.txt`. This verifies notebook compatibility with the rebuilt M5 database without modifying the production database.
 
 Run from the repository root: `jupyter nbconvert --to notebook --execute --inplace notebooks/m4_eda.ipynb`.
 The notebook opens `data/nyc311_weather.db` in read-only mode and writes figures to `figures/`.
@@ -553,7 +554,7 @@ The notebook opens `data/nyc311_weather.db` in read-only mode and writes figures
 
 ## 15. Daily Pipeline — M5
 
-**Status: M5 — pipeline running on a daily schedule since 2026-11-22. The latest verified scheduled run was 2026-12-05 (`d7e28570`); all four pipeline steps completed successfully with exit code 0. The seven-day consecutive scheduled pipeline-step success requirement is complete for 2026-11-29 through 2026-12-05. The two-day missed-run recovery drill and tag-day monitor evidence remain outstanding.**
+**Status: M5 — Complete. The latest verified scheduled run was 2026-12-10 (`7fca3516`), with all four pipeline steps successful. The seven-day scheduled-run requirement, missed-run recovery drill, reproducibility tests, failure drills, and tag-day monitor evidence are complete and documented.**
 
 M5 adds a daily fail-fast pipeline:
 
@@ -603,7 +604,7 @@ To run the runner directly, without the wrapper:
 
 The exported Windows task definition is [`ops/task_scheduler.xml`](ops/task_scheduler.xml).
 
-The daily operational design, overlap analysis, source limits, retry rules, measured run times, monitoring thresholds, operations guide, failure drills, and remaining acceptance criteria are documented in [`docs/pipeline.md`](docs/pipeline.md).
+The daily operational design, overlap analysis, source limits, measured run times, monitoring thresholds, operations guide, failure drills, and recovery evidence are documented in [`docs/pipeline.md`](docs/pipeline.md). Source retry and catch-up rules are documented in [`docs/sources.md`](docs/sources.md).
 
 M5 evidence files currently retained:
 
@@ -615,5 +616,11 @@ M5 evidence files currently retained:
 - `docs/evidence/m5_concurrent_run_lock_drill.txt`
 - `docs/evidence/m5_old_raw_reload_protection_drill.txt`
 - `docs/evidence/m5_monitor_tests.txt`
+- `docs/evidence/m5_monitor_pre_schedule_20261210.txt` (pre-schedule monitor snapshot; not tag-day evidence)
+- `docs/evidence/m5_monitor_tag_day.txt`
+- `docs/evidence/m5_reproducibility.txt`
+- `docs/evidence/m5_cold_rebuild.txt`
+- `docs/evidence/m5_m4_fresh_build.txt`
+- `docs/evidence/m5_missed_run_recovery.txt`
 
-The seven-day consecutive scheduled pipeline-step success streak is complete: all four steps succeeded on each day from 2026-11-29 through 2026-12-05. The two-consecutive-day missed-run/recovery drill remains outstanding. The tag-day monitor output has not yet been captured; it must be saved with its complete output and exit code as `docs/evidence/m5_monitor_tag_day.txt`. M5 is therefore still in progress.
+The seven-day consecutive scheduled pipeline-step success streak is complete: all four steps succeeded on each day from 2026-11-29 through 2026-12-05. The two-consecutive-day missed-schedule/recovery drill is documented in `docs/evidence/m5_missed_run_recovery.txt`. The tag-day monitor output was captured on 2026-12-11 Europe/Istanbul and is retained in `docs/evidence/m5_monitor_tag_day.txt`. It reported one ALARM for the historical 72-hour scheduled gap; the other three checks passed. M5 acceptance evidence is complete. The `m5` release tag and course submission are the final handoff steps.

@@ -141,7 +141,7 @@ The final live validator reported five STOP checks as PASS and three WARN checks
 
 The three WARN results describe source coverage and measurement limitations, not failures of the cleaning pipeline. The freshness check compares the latest request date with the validation date in `America/New_York`; it does not measure extraction lag or snapshot age.
 
-The latest request timestamp is `2026-10-10T07:03:53Z`, and the latest service-request retrieval timestamp is `2026-10-11T16:13:02.789888Z`. Their difference is approximately 33 hours and 9 minutes, representing source lag at extraction. The latest service-request retrieval timestamp is approximately 28 days old on 8 November 2026, representing the age of the stored snapshot. These are separate freshness measurements.
+The latest request timestamp is `2026-10-10T07:03:53Z`, and the latest retained service-request file retrieval timestamp is `2026-10-11T16:13:02.789888Z`. Comparing these two snapshot boundaries gives approximately 33 hours and 9 minutes. This is not the elapsed time from the first page download or a measured latency for an individual record. The latest service-request retrieval timestamp is approximately 28 days old on 8 November 2026, representing the age of the stored snapshot. These are separate freshness measurements.
 
 ### 7.1 STOP Failure Demonstrations
 

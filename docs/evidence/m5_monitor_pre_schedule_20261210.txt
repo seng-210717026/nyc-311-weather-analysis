@@ -1,0 +1,12 @@
+M5 PIPELINE MONITOR
+=================================================================
+Monitor time (UTC): 2026-12-10T14:22:02.514106+00:00
+-----------------------------------------------------------------
+[PASS] Last successful scheduled run: last successful scheduled run=2026-12-09T19:30:02.237396Z; age=18.9 hours
+[ALARM] Scheduled run gaps: scheduled-run gap=72.0 hours between 2026-12-06T19:30:02.768295+00:00 and 2026-12-09T19:30:02.237396+00:00; threshold=36 hours
+[ALARM] Weather completeness: 120 missing borough-hour observation(s) from 2026-11-28 through 2026-12-04; examples: BRONX@2026-12-04T05:00:00Z, BRONX@2026-12-04T06:00:00Z, BRONX@2026-12-04T07:00:00Z, BRONX@2026-12-04T08:00:00Z, BRONX@2026-12-04T09:00:00Z
+[PASS] Weather freshness: latest observation age by borough is within 8 days; maximum=6.43 days
+-----------------------------------------------------------------
+MONITOR ALARM: 2 check(s) require attention.
+
+MONITOR_EXIT_CODE=1

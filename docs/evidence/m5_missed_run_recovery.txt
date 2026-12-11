@@ -1,0 +1,78 @@
+M5 MISSED SCHEDULE AND RECOVERY DRILL
+=====================================
+
+Scheduled task:
+- Deliberately disabled for the December 7 and December 8 scheduled windows.
+- No scheduled pipeline logs exist for December 7 or December 8.
+- Previous successful scheduled run: December 6, 2026, 19:30:02 UTC.
+- Next successful scheduled run: December 9, 2026, 19:30:02 UTC.
+- Observed scheduled-run gap: 72.0 hours.
+- Monitor threshold: 36 hours.
+- Monitor result: ALARM.
+- Monitor exit code: 1.
+
+Recovery run:
+- Log: logs/scheduled_20261209T193001Z.log
+- Run ID: d509bd12
+- Pipeline exit code: 0
+- Pipeline result: PIPELINE SUCCEEDED.
+
+Incremental ingestion:
+- Previous watermark: 2026-12-06T19:30:02.768295Z
+- Overlap: 24 hours
+- Window start: 2026-12-05T19:30:02.768295Z
+- Recovery run time: 2026-12-09T19:30:02.237396Z
+- New successful watermark: 2026-12-09T19:30:02.237396Z
+- Catch-up limit: 1,500,000 records.
+- API pagination: 496,068 records across 25 pages.
+
+Database changes:
+- Service requests: 4,557,100 -> 4,612,681 (+55,581)
+- Weather observations: 49,805 -> 50,165 (+360)
+- Quarantine records: 0 -> 0
+- Pipeline rows added: 55,941
+
+Recovery validation:
+- Cleaning completed successfully.
+- Foreign-key check: PASS.
+- Validation: all STOP checks passed; WARN checks=0.
+- Weather coverage freshness: all five boroughs through 2026-12-08.
+- Weather completeness monitor: 5 boroughs x 168 UTC hours complete from 2026-11-27 through 2026-12-03.
+- Last successful scheduled run monitor: PASS.
+- Scheduled-run gap monitor: ALARM (72 hours; threshold 36 hours).
+- Weather completeness monitor: PASS.
+- Weather freshness monitor: PASS.
+
+Interpretation:
+The monitor detected the 72-hour scheduled-run gap after the recovery run.
+The December 9 scheduled pipeline then completed successfully, resumed
+incremental ingestion from the prior watermark with the configured
+24-hour overlap, advanced the watermark, and passed validation.
+The monitor ALARM was captured after recovery, not during the disabled
+period. The log and monitor output are retained as the evidence source.
+
+Source log: logs/scheduled_20261209T193001Z.log
+
+Before/after monitor comparison
+-------------------------------
+
+Before the deliberately missed schedules:
+- Monitor time: 2026-12-06T21:37:30Z
+- Scheduled-run gaps: PASS; 7 attempts in the last 7 days, no gap >36 hours.
+- Weather completeness: PASS; 5 boroughs x 168 UTC hours,
+  2026-11-24 through 2026-11-30.
+- Weather freshness: PASS; maximum age 5.73 days.
+- Monitor exit code: 0.
+
+After the missed schedules and recovery run:
+- Monitor time: 2026-12-09T21:34:54Z
+- Scheduled-run gaps: ALARM; 72-hour gap between the
+  2026-12-06 and 2026-12-09 scheduled runs; threshold 36 hours.
+- Weather completeness: PASS; 5 boroughs x 168 UTC hours,
+  2026-11-27 through 2026-12-03.
+- Weather freshness: PASS; maximum age 5.73 days.
+- Pipeline exit code: 0.
+- Monitor exit code: 1.
+
+The recovery pipeline succeeded. The monitor's ALARM reports the
+historical scheduling gap; it does not indicate pipeline failure.
