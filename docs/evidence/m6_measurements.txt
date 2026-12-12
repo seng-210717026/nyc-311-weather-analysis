@@ -1,0 +1,125 @@
+M6 READ-ONLY MEASUREMENTS
+Database: /home/seymanur/projects/nyc-311-weather-analysis/data/nyc311_weather.db
+
+DATABASE PHYSICAL SIZE
+  File: /home/seymanur/projects/nyc-311-weather-analysis/data/nyc311_weather.db
+  File size: 7,458,955,264 bytes (6.947 GiB)
+  SQLite page size: 4,096 bytes
+  SQLite page count: 1,821,034
+  Free pages: 0
+  Allocated page bytes: 7,458,955,264 (6.947 GiB)
+  Non-free page bytes: 7,458,955,264 (6.947 GiB)
+  WAL sidecar: not present
+
+TABLE ROW COUNTS
+  service_requests: 4,647,889
+  weather_observations: 50,525
+  service_requests_clean: 4,647,889
+  weather_observations_clean: 50,525
+  dim_date: 426
+  dim_borough: 6
+  fact_borough_day: 2,556
+  fact_borough_hour: 61,344
+
+OBSERVED INGESTION GROWTH (scheduled M5 load runs)
+  Positive scheduled-ingestion days: 16
+  Median inserted source fact rows/day: 11,956
+  Mean inserted source fact rows/day: 13,360.4
+  Minimum / maximum: 120 / 55,941
+  Definition: daily sum of LOAD rows_added for scheduled runs only;
+              manual reloads and zero-insert days are excluded.
+
+SOURCE-TABLE 100x PROJECTION
+  At median rate (11,956/day): 38,488 days (~105.4 years)
+  At mean rate (13,360/day): 34,441 days (~94.3 years)
+  service_requests rows: 4,647,889; 100x target: 464,788,900; additional: 460,141,011
+  dbstat table B-tree: 4,900,052,992 bytes
+  Linear 100x extrapolation: 490,005,299,200 bytes (456.4 GiB)
+
+SERVING-GRAIN GROWTH PROJECTION
+  Current fact_borough_hour rows: 61,344
+  Designed rows per additional local date: 144 (6 boroughs x 24 hours)
+  100x current row-count target: 6,134,400
+  Additional local dates to reach target: 42,174 (~115.5 years)
+  This is a grain-based capacity projection, not a forecast of data retention or disk growth.
+
+QUERY BENCHMARKS
+  Date range: 2025-10-12 through 2026-12-11
+  Connection mode: SQLite read-only; PRAGMA query_only=ON
+  Secondary indexes created by this script: none
+
+========================================================================================
+Q1_daily_volume: Daily service-request volume by borough
+========================================================================================
+EXPLAIN QUERY PLAN
+  id=9 parent=0 detail=SCAN f
+  id=11 parent=0 detail=SEARCH b USING INTEGER PRIMARY KEY (rowid=?)
+  id=14 parent=0 detail=SEARCH d USING INTEGER PRIMARY KEY (rowid=?)
+  id=20 parent=0 detail=USE TEMP B-TREE FOR GROUP BY
+  id=74 parent=0 detail=USE TEMP B-TREE FOR ORDER BY
+Result rows: 2,556
+Warm-up runs: 1 (excluded from timing)
+Measured runs: 5
+Measured times (ms): 91.872, 7.914, 19.939, 30.855, 5.225
+Median (ms): 19.939
+
+========================================================================================
+Q2_local_hour_profile: Request volume by borough and New York local clock hour
+========================================================================================
+EXPLAIN QUERY PLAN
+  id=10 parent=0 detail=SCAN f USING INDEX sqlite_autoindex_fact_borough_hour_1
+  id=13 parent=0 detail=SEARCH d USING INTEGER PRIMARY KEY (rowid=?)
+  id=19 parent=0 detail=SEARCH b USING INTEGER PRIMARY KEY (rowid=?)
+  id=22 parent=0 detail=USE TEMP B-TREE FOR GROUP BY
+  id=71 parent=0 detail=USE TEMP B-TREE FOR ORDER BY
+Result rows: 144
+Warm-up runs: 1 (excluded from timing)
+Measured runs: 5
+Measured times (ms): 97.740, 70.558, 70.460, 75.079, 59.899
+Median (ms): 70.558
+
+========================================================================================
+Q3_weekday_holiday_profile: Request volume by weekday, weekend and holiday status
+========================================================================================
+EXPLAIN QUERY PLAN
+  id=8 parent=0 detail=SCAN f
+  id=10 parent=0 detail=SEARCH d USING INTEGER PRIMARY KEY (rowid=?)
+  id=16 parent=0 detail=USE TEMP B-TREE FOR GROUP BY
+  id=77 parent=0 detail=USE TEMP B-TREE FOR ORDER BY
+Result rows: 12
+Warm-up runs: 1 (excluded from timing)
+Measured runs: 5
+Measured times (ms): 2.282, 1.965, 2.036, 1.574, 2.871
+Median (ms): 2.036
+
+========================================================================================
+Q4_monthly_volume: Monthly request volume by borough
+========================================================================================
+EXPLAIN QUERY PLAN
+  id=9 parent=0 detail=SCAN f
+  id=11 parent=0 detail=SEARCH b USING INTEGER PRIMARY KEY (rowid=?)
+  id=14 parent=0 detail=SEARCH d USING INTEGER PRIMARY KEY (rowid=?)
+  id=20 parent=0 detail=USE TEMP B-TREE FOR GROUP BY
+  id=73 parent=0 detail=USE TEMP B-TREE FOR ORDER BY
+Result rows: 90
+Warm-up runs: 1 (excluded from timing)
+Measured runs: 5
+Measured times (ms): 2.347, 2.452, 2.237, 2.365, 2.001
+Median (ms): 2.347
+
+========================================================================================
+Q5_snow_weather_vs_requests: Snow-coded weather-hour share versus SNOW OR ICE request share
+========================================================================================
+EXPLAIN QUERY PLAN
+  id=9 parent=0 detail=SCAN f
+  id=11 parent=0 detail=SEARCH b USING INTEGER PRIMARY KEY (rowid=?)
+  id=14 parent=0 detail=SEARCH d USING INTEGER PRIMARY KEY (rowid=?)
+  id=20 parent=0 detail=USE TEMP B-TREE FOR GROUP BY
+  id=93 parent=0 detail=USE TEMP B-TREE FOR ORDER BY
+Result rows: 2,556
+Warm-up runs: 1 (excluded from timing)
+Measured runs: 5
+Measured times (ms): 8.757, 7.855, 9.177, 8.298, 13.718
+Median (ms): 8.757
+
+MEASUREMENTS COMPLETED

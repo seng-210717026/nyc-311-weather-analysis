@@ -1,0 +1,51 @@
+M6 INDEX AND SCALE EXPERIMENT
+30-day window: 2026-11-11 through 2026-12-10
+Production database: read-only; no index will be added to it.
+
+Creating temporary DB copy...
+
+=== BEFORE INDEX ===
+EXPLAIN QUERY PLAN
+  id=9 parent=0 detail=SCAN f
+  id=11 parent=0 detail=SEARCH b USING INTEGER PRIMARY KEY (rowid=?)
+  id=14 parent=0 detail=SEARCH d USING INTEGER PRIMARY KEY (rowid=?)
+  id=20 parent=0 detail=USE TEMP B-TREE FOR GROUP BY
+  id=74 parent=0 detail=USE TEMP B-TREE FOR ORDER BY
+Result rows: 180
+Measured times (ms): 0.498, 0.743, 0.724, 0.921, 0.831
+Median (ms): 0.743
+
+Creating candidate index: idx_m6_test_fact_day_date_key
+
+=== AFTER INDEX ===
+EXPLAIN QUERY PLAN
+  id=10 parent=0 detail=SEARCH d USING COVERING INDEX sqlite_autoindex_dim_date_1 (local_date>? AND local_date<?)
+  id=19 parent=0 detail=SEARCH f USING INDEX idx_m6_test_fact_day_date_key (date_key=?)
+  id=24 parent=0 detail=SEARCH b USING INTEGER PRIMARY KEY (rowid=?)
+  id=27 parent=0 detail=USE TEMP B-TREE FOR GROUP BY
+  id=82 parent=0 detail=USE TEMP B-TREE FOR ORDER BY
+Result rows: 180
+Measured times (ms): 0.254, 0.323, 0.242, 0.231, 0.228
+Median (ms): 0.242
+
+=== INDEX COST / BENEFIT ===
+Index build time: 0.048580 seconds
+Database size before: 7,438,876,672 bytes
+Database size after: 7,438,913,536 bytes
+Database size increase: 36,864 bytes
+Index dbstat size: 36,864 bytes
+Median before: 0.743 ms
+Median after: 0.242 ms
+Median change: -67.4%
+
+=== LOGICAL 100x SOURCE-TABLE QUERY ===
+Query plan:
+  id=2 parent=0 detail=CO-ROUTINE copies
+  id=5 parent=2 detail=SETUP
+  id=6 parent=5 detail=SCAN CONSTANT ROW
+  id=17 parent=2 detail=RECURSIVE STEP
+  id=18 parent=17 detail=SCAN copies
+  id=34 parent=0 detail=SCAN c
+  id=37 parent=0 detail=SCAN r USING COVERING INDEX idx_requests_local_date
+  id=39 parent=0 detail=USE TEMP B-TREE FOR GROUP BY
+Executing 100x logical aggregation...
