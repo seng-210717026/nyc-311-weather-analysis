@@ -19,12 +19,21 @@ DEFAULT_LOG_DB_PATH = ROOT / "data" / "pipeline_log.db"
 UTC = timezone.utc
 NY_TZ = ZoneInfo("America/New_York")
 
-EXPECTED_STEPS = {
+M5_EXPECTED_STEPS = frozenset({
     "src/ingest.py",
     "src/load.py",
     "src/clean.py",
     "src/validate.py",
-}
+})
+M6_EXPECTED_STEPS = frozenset({
+    "src/ingest.py",
+    "src/load.py",
+    "src/clean.py",
+    "src/build_serving.py",
+    "src/validate_serving.py",
+    "src/validate.py",
+})
+EXPECTED_STEP_SETS = (M5_EXPECTED_STEPS, M6_EXPECTED_STEPS)
 
 EXPECTED_BOROUGHS = {
     "BRONX",
@@ -139,7 +148,7 @@ def read_runs(connection: sqlite3.Connection) -> list[dict]:
     for run in runs.values():
         run["scheduled"] = "scheduled" in run["triggers"]
         run["successful"] = (
-            set(run["steps"]) == EXPECTED_STEPS
+            frozenset(run["steps"]) in EXPECTED_STEP_SETS
             and all(code == 0 for code in run["steps"].values())
         )
         result.append(run)

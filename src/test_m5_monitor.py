@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Isolated PASS/ALARM tests for all four M5 monitor checks."""
+"""Isolated PASS/ALARM tests for M5 and M6 pipeline runs and weather checks."""
 
 import sqlite3
 import tempfile
@@ -14,10 +14,18 @@ import monitor
 NOW_TEXT = "2026-11-28T17:00:00Z"
 NOW = monitor.parse_now(NOW_TEXT)
 
-EXPECTED_STEPS = [
+EXPECTED_M5_STEPS = [
     "src/ingest.py",
     "src/load.py",
     "src/clean.py",
+    "src/validate.py",
+]
+EXPECTED_M6_STEPS = [
+    "src/ingest.py",
+    "src/load.py",
+    "src/clean.py",
+    "src/build_serving.py",
+    "src/validate_serving.py",
     "src/validate.py",
 ]
 
@@ -30,7 +38,9 @@ BOROUGHS = [
 ]
 
 
-def create_log_db(path: Path, run_times: list[str]) -> None:
+def create_log_db(
+    path: Path, run_times: list[str], steps: list[str] | None = None
+) -> None:
     """Create an isolated scheduled-run log with complete pipeline records."""
     with sqlite3.connect(path) as connection:
         connection.execute("""
@@ -50,7 +60,7 @@ def create_log_db(path: Path, run_times: list[str]) -> None:
         for index, run_time in enumerate(run_times, start=1):
             run_id = f"monitor-test-{index}"
 
-            for step in EXPECTED_STEPS:
+            for step in (steps or EXPECTED_M5_STEPS):
                 connection.execute(
                     """
                     INSERT INTO pipeline_run (
@@ -192,6 +202,7 @@ def main() -> int:
         log_pass = root / "log_pass.db"
         log_stale = root / "log_stale.db"
         log_gap = root / "log_gap.db"
+        log_m6_pass = root / "log_m6_pass.db"
 
         weather_pass = root / "weather_pass.db"
         weather_incomplete = root / "weather_incomplete.db"
@@ -221,6 +232,13 @@ def main() -> int:
             ],
         )
 
+        # A complete six-step M6 scheduled run must also count as successful.
+        create_log_db(
+            log_m6_pass,
+            ["2026-11-28T16:30:00Z"],
+            steps=EXPECTED_M6_STEPS,
+        )
+
         create_weather_db(weather_pass, complete=True)
         create_weather_db(weather_incomplete, complete=False)
         create_weather_db(weather_stale, complete=False, stale=True)
@@ -233,6 +251,11 @@ def main() -> int:
             connection.row_factory = sqlite3.Row
             result = monitor.check_last_success(connection, NOW)
         assert_status("Last scheduled success healthy", result, "PASS")
+
+        with sqlite3.connect(log_m6_pass) as connection:
+            connection.row_factory = sqlite3.Row
+            result = monitor.check_last_success(connection, NOW)
+        assert_status("M6 six-step scheduled success healthy", result, "PASS")
 
         with sqlite3.connect(log_stale) as connection:
             connection.row_factory = sqlite3.Row
@@ -288,6 +311,13 @@ def main() -> int:
         )
 
         test_monitor_main(
+            log_m6_pass,
+            weather_pass,
+            0,
+            "M6 six-step pipeline recognised",
+        )
+
+        test_monitor_main(
             log_gap,
             weather_stale,
             1,
@@ -305,11 +335,12 @@ def main() -> int:
 
     evidence.parent.mkdir(parents=True, exist_ok=True)
     evidence.write_text(
-        "M5 MONITOR PASS/ALARM TESTS\n"
+        "M5/M6 MONITOR PASS/ALARM TESTS\n"
         "===========================\n"
         "All tests used temporary SQLite databases.\n"
         "The production analytical database and pipeline log were not used.\n\n"
         "PASS: Last successful scheduled run PASS and ALARM\n"
+        "PASS: Complete six-step M6 scheduled run is recognised\n"
         "PASS: Scheduled run gaps PASS and ALARM\n"
         "PASS: Weather completeness PASS and ALARM\n"
         "PASS: Weather freshness PASS and ALARM\n"

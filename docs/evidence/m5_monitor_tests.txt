@@ -1,9 +1,10 @@
-M5 MONITOR PASS/ALARM TESTS
+M5/M6 MONITOR PASS/ALARM TESTS
 ===========================
 All tests used temporary SQLite databases.
 The production analytical database and pipeline log were not used.
 
 PASS: Last successful scheduled run PASS and ALARM
+PASS: Complete six-step M6 scheduled run is recognised
 PASS: Scheduled run gaps PASS and ALARM
 PASS: Weather completeness PASS and ALARM
 PASS: Weather freshness PASS and ALARM
