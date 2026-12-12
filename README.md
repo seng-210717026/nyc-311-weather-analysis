@@ -9,8 +9,9 @@
 | M3 | CLEAN | Complete | §13, [`docs/M3-Report.md`](docs/M3-Report.md) |
 | M4 | EXPLORE | Complete | §14, [`docs/eda_report.md`](docs/eda_report.md) |
 | M5 | OPERATE | Complete | §15, [`docs/pipeline.md`](docs/pipeline.md) |
+| M6 | SERVE | Complete | §16, [`docs/design.md`](docs/design.md) |
 
-**Contents:** 1 Project Overview · 2 Date Range and Variables · 3 Data Sources · 4 Historical M1 Snapshot Status · 5 Repository Structure · 6 Requirements · 7 Setup and Execution · 8 Historical Validation and Join Strategy (M1–M4) · 9 Historical M1 Snapshot Limitations · 10 M2 Schema and Database Load · 11 Current Status · 12 Team · 13 Data Quality (M3) · 14 Exploration (M4) · 15 Daily Pipeline (M5)
+**Contents:** 1 Project Overview · 2 Date Range and Variables · 3 Data Sources · 4 Historical M1 Snapshot Status · 5 Repository Structure · 6 Requirements · 7 Setup and Execution · 8 Historical Validation and Join Strategy (M1–M4) · 9 Historical M1 Snapshot Limitations · 10 M2 Schema and Database Load · 11 Current Status · 12 Team · 13 Data Quality (M3) · 14 Exploration (M4) · 15 Daily Pipeline (M5) · 16 Serving Layer (M6)
 
 ## 1. Project Overview
 
@@ -27,7 +28,7 @@ The project follows the data lifecycle:
 
 **INGEST → STORE → CLEAN → EXPLORE → MODEL → COMMUNICATE**
 
-M1 established the standalone data-ingestion workflow and preserved raw source responses. M2 added a SQLite schema and transactional loader that builds the database from saved raw files. M3 introduced the cleaning workflow, and M4 added exploratory analysis. M5 adds a daily operational pipeline for ingestion, database loading, cleaning, and validation; the wrapper then runs monitoring, including after a pipeline-step failure. The current entry point is `scripts/run_scheduled_pipeline.sh`, which launches `src/run_pipeline.py`; the runner executes ingestion, loading, cleaning, and validation, then the wrapper runs monitoring.
+M1 established the standalone data-ingestion workflow and preserved raw source responses. M2 added a SQLite schema and transactional loader that builds the database from saved raw files. M3 introduced the cleaning workflow, and M4 added exploratory analysis. M5 introduced a daily operational pipeline for ingestion, database loading, cleaning, and validation. M6 extends the pipeline with a serving-layer build and serving-specific validation step. The current entry point is `scripts/run_scheduled_pipeline.sh`, which launches `src/run_pipeline.py`. The runner executes ingestion (unless `--skip-ingest` is used), loading, cleaning, serving build, serving validation, and final data-quality validation. The wrapper then runs monitoring, including after a pipeline-step failure.
 
 ## 2. Date Range and Variables
 
@@ -124,14 +125,30 @@ nyc-311-weather-analysis/
 ├── .gitignore
 ├── requirements.txt
 ├── data/
-│   ├── raw/                         # Local source snapshots; excluded from Git
-│   ├── processed/                   # Generated weather CSVs; excluded from Git
+│   ├── raw/
+│   ├── processed/
 │   ├── mappings/
-│   │   ├── category_alias_map.csv
-│   │   └── identity_alias_map.csv
-│   └── nyc311_weather.db            # Generated SQLite database; excluded from Git
+│   └── nyc311_weather.db
 ├── docs/
-│   ├── evidence/                    # M1–M5 test outputs and run evidence
+│   ├── evidence/
+│   │   ├── m6_pipeline_build.txt
+│   │   ├── m6_serving_hash_before.txt
+│   │   ├── m6_serving_rebuild.txt
+│   │   ├── m6_serving_hash_after.txt
+│   │   ├── m6_serving_hash_final.txt
+│   │   ├── m6_final_pipeline_run.txt
+│   │   ├── m6_serving_reproducibility.txt
+│   │   ├── m6_measurements.txt
+│   │   ├── m6_index_scale_experiment.txt
+│   │   ├── m6_borough_history_detail.py
+│   │   ├── m6_failure_drills.txt
+│   │   ├── m6_final_validation.txt
+│   │   ├── m6_final_monitor.txt
+│   │   ├── m6_interrupted_run_8133474a.txt
+│   │   ├── m6_raw_borough_history_audit.txt
+│   │   ├── m6_raw_borough_history_detail.txt
+│   │   ├── m6_dst_behavior_audit.txt
+│   │   ├── hash_serving_tables.py
 │   │   └── README.md
 │   ├── sources.md
 │   ├── pipeline.md
@@ -139,8 +156,9 @@ nyc-311-weather-analysis/
 │   ├── M2-Report.md
 │   ├── M3-Report.md
 │   ├── cleaning_report.md
-│   └── eda_report.md
-├── figures/                         # Written by notebooks/m4_eda.ipynb
+│   ├── eda_report.md
+│   └── design.md
+├── figures/
 ├── notebooks/
 │   ├── m3_profile.ipynb
 │   └── m4_eda.ipynb
@@ -148,7 +166,8 @@ nyc-311-weather-analysis/
 │   └── task_scheduler.xml
 ├── scripts/
 │   ├── run_scheduled_pipeline.sh
-│   └── verify_real_db_idempotence.py  # legacy M2 baseline utility
+│   ├── verify_real_db_idempotence.py
+│   └── m6_scale_index_experiment.py
 ├── sql/
 │   ├── schema.sql
 │   ├── clean_schema.sql
@@ -158,7 +177,7 @@ nyc-311-weather-analysis/
     ├── ingest.py
     ├── ingest_nyc311.py
     ├── ingest_weather.py
-    ├── process_weather.py          # legacy M1/M2 utility
+    ├── process_weather.py
     ├── db.py
     ├── load.py
     ├── checks.py
@@ -171,6 +190,10 @@ nyc-311-weather-analysis/
     ├── test_m5_monitor.py
     ├── test_m5_process_group_interrupt.py
     ├── test_m5_process_group_timeout.py
+    ├── build_serving.py
+    ├── validate_serving.py
+    ├── measure.py
+    ├── test_serving_failure_drills.py
     └── m3_integrity.py
 ```
 
@@ -243,7 +266,7 @@ The original standalone M1/M2 command sequence is retained as historical context
 
 The weather ingestion script saves the raw API response using Unix timestamps. The processing script reads the `*_weather_unix.json` file with the latest UTC timestamp embedded in its filename, matching the M2 loader's selection rule, converts timestamps to New York local time, and generates hourly, borough-level daily, and estimated citywide daily CSV files under `data/processed/`. These derived files are ignored by Git and can be regenerated from the raw weather response. Note: this utility expects the fixed M1 date range (`END_DATE`, 2026-10-11) and is expected to exit with a date-coverage error on the extended M5 weather snapshot, so it is not usable for current data.
 
-### Current M5 Pipeline
+### Current M5/M6 Pipeline
 
 For a manual end-to-end run, use the wrapper from the repository root:
 
@@ -251,7 +274,7 @@ For a manual end-to-end run, use the wrapper from the repository root:
 scripts/run_scheduled_pipeline.sh manual
 ```
 
-The wrapper runs ingestion, load, clean, and validation, then runs the monitor even if a pipeline step fails. Windows Task Scheduler uses the same wrapper for the daily scheduled run.
+The runner executes ingestion, loading, cleaning, serving build, serving validation, and final data-quality validation. The wrapper then runs monitoring even if a pipeline step fails. Windows Task Scheduler uses the same wrapper for the daily scheduled run.
 
 ## 8. Historical Validation and Join Strategy (M1–M4)
 
@@ -504,6 +527,8 @@ The database is a local, reproducible product built from the landed raw files an
 
 **Status: M5 — Complete. Daily pipeline operational since 2026-11-22; reproducibility, cold rebuild, missed-run recovery, failure drills, and tag-day monitor evidence are documented.**
 
+**Status: M6 — serving layer built by the pipeline since 2026-12-12; design justified in [`docs/design.md`](docs/design.md).**
+
 **M5 — OPERATE:** As of the 2026-12-10 scheduled run, the pipeline log contained 23 run IDs across 17 UTC calendar days (2026-11-22 through 2026-12-10): 15 successful scheduled runs, six successful manual runs, and two failed runs. The failures were a manual ingestion failure (exit 1) and the 2026-11-28 scheduled ingestion interruption by SIGHUP (exit 129). The 2026-11-23 scheduled lock-conflict attempt (exit 75) is recorded in the wrapper log only. Seven consecutive successful scheduled pipeline runs were recorded from 2026-11-29 through 2026-12-05. The deliberate 2026-12-07 and 2026-12-08 missed-schedule drill was followed by successful recovery on 2026-12-09 (`d509bd12`). The 2026-12-10 scheduled run (`7fca3516`) also succeeded with exit code 0, adding 12,040 service requests and 120 weather observations with zero quarantined records; all validation STOP checks passed and WARN checks were zero. The tag-day monitor passed last-success, weather-completeness, and freshness checks, and raised only the documented 72-hour scheduled-gap ALARM from the deliberate missed-run drill. See Section 15, `docs/pipeline.md`, and the M5 evidence files.
 
 ## 12. Team
@@ -596,7 +621,7 @@ To run the runner directly, without the wrapper:
     source .env
     set +a
 
-    .venv/bin/python src/run_pipeline.py                 # fetch, load, clean, validate
+    .venv/bin/python src/run_pipeline.py                 # M5 shorthand; see §16.3 for the current M6 order
     .venv/bin/python src/run_pipeline.py --skip-ingest   # rebuild from landed raw data
     .venv/bin/python src/monitor.py                      # is it healthy?
 
@@ -624,3 +649,163 @@ M5 evidence files currently retained:
 - `docs/evidence/m5_missed_run_recovery.txt`
 
 The seven-day consecutive scheduled pipeline-step success streak is complete: all four steps succeeded on each day from 2026-11-29 through 2026-12-05. The two-consecutive-day missed-schedule/recovery drill is documented in `docs/evidence/m5_missed_run_recovery.txt`. The tag-day monitor output was captured on 2026-12-11 Europe/Istanbul and is retained in `docs/evidence/m5_monitor_tag_day.txt`. It reported one ALARM for the historical 72-hour scheduled gap; the other three checks passed. M5 acceptance evidence is complete. The `m5` release tag and course submission are the final handoff steps.
+
+## 16. M6 Serving Layer
+
+M6 adds an analytical serving layer built from the cleaned core tables. The serving model uses a small star schema with shared date and borough dimensions and two fact tables at different levels of detail.
+
+**Dimensional-model diagram and rationale:** [docs/design.md §3](docs/design.md#3-dimensional-model-and-grain).
+
+### 16.1 Serving Model and Grain
+
+The serving schema contains four tables:
+
+| Table | Grain |
+|---|---|
+| `dim_date` | One row per New York local calendar date. |
+| `dim_borough` | One row per borough member, including `UNSPECIFIED`. |
+| `fact_borough_day` | One row per borough and New York local calendar date. |
+| `fact_borough_hour` | One row per borough, local date, and local clock hour (0-23). |
+
+Both fact tables reference the conformed date and borough dimensions.
+
+The daily fact supports borough-level daily and monthly summaries, weekday and holiday comparisons, and weather-related analysis. The hourly fact supports local-hour demand profiles and comparisons between requests and hourly weather conditions.
+
+### 16.2 Aggregation and Coverage Rules
+
+The fact tables preserve additive components instead of storing only pre-calculated averages or rates.
+
+- Temperature, humidity, precipitation, wind speed, and cloud-cover statistics retain their relevant sum/count components.
+- Wind direction is represented by `wind_direction_sin_sum`, `wind_direction_cos_sum`, and `wind_direction_count`. Its circular mean is calculated with `atan2`, rather than an arithmetic mean of degrees.
+- Request and snow/ice request shares retain their numerator and denominator.
+- Weather coverage is represented through expected and observed observation counts.
+- Daily weather-validity flags are retained as explicit measures.
+- Incomplete borough-day periods are not silently removed from the serving tables.
+
+This design allows analyses to be recalculated correctly across different boroughs, dates, and periods without averaging already-aggregated averages. Circular direction components also handle wrap-around correctly: 359 and 1 degrees average to approximately 0 degrees.
+
+All request records, including requests assigned to `UNSPECIFIED`, are retained in request counts. Weather measures are available only for the five boroughs with representative weather locations.
+
+Daylight-saving-time transitions are handled using New York local dates and hours. The repeated fall-back hour is aggregated into the corresponding local-hour bucket, while a nonexistent spring-forward hour remains represented with zero observed weather observations.
+
+### 16.3 Build and Validation
+
+The M6 serving layer is integrated into the pipeline after cleaning:
+
+`LOAD -> CLEAN -> BUILD_SERVING -> VALIDATE_SERVING -> VALIDATE`
+
+Run a full offline rebuild from the retained raw snapshots with:
+
+```bash
+set -a
+source .env
+set +a
+
+.venv/bin/python src/run_pipeline.py --skip-ingest
+```
+
+The offline rebuild reads existing raw files and does not call the source APIs.
+
+The serving build is implemented in `src/build_serving.py`. Its table rebuild is transactional: the existing serving tables are replaced within a transaction, and a failed build does not leave a partially rebuilt serving layer.
+
+Eight serving-specific STOP checks are implemented in `src/validate_serving.py`. They cover request and weather reconciliation, exactly-once contribution at both fact grains, dimension-key coverage, date continuity, additive temperature reconciliation, circular wind-direction reconciliation, and foreign-key integrity.
+
+Coverage checks are reported as WARN conditions rather than automatically stopping the pipeline. This preserves incomplete periods for transparent downstream analysis.
+
+### 16.4 Reproducibility and Failure Testing
+
+The serving tables were rebuilt twice from the same cleaned source data in the pre-scheduled reproducibility check. SHA-256 comparisons produced identical results for all four tables:
+
+- `dim_date`: 425 rows
+- `dim_borough`: 6 rows
+- `fact_borough_day`: 2,550 rows
+- `fact_borough_hour`: 61,200 rows
+
+The pre-scheduled reproducibility evidence is stored in `docs/evidence/m6_serving_reproducibility.txt`, with matching before/after hashes in `m6_serving_hash_before.txt` and `m6_serving_hash_after.txt`. The final scheduled snapshot hashes are stored separately in `m6_serving_hash_final.txt`.
+
+Nine corruption scenarios were detected by the real validator running as a subprocess. A duplicate hourly primary-key insertion was separately rejected by SQLite. The tests restored every mutation and confirmed that the final baseline validation passed. A build-failure drill also verified that all four serving tables retained identical hashes after transaction rollback.
+
+Run the failure drills only when the pipeline is idle:
+
+```bash
+.venv/bin/python src/test_serving_failure_drills.py
+```
+
+The complete output is retained in `docs/evidence/m6_failure_drills.txt`.
+
+### 16.5 Physical Design, Capacity, and Query Measurements
+
+The read-only measurement utility is implemented in `src/measure.py`:
+
+```bash
+.venv/bin/python src/measure.py
+```
+
+It reports database size, table row counts, observed ingestion growth, source-table and serving-grain capacity projections, query execution plans, and query timings. Each benchmark includes one warm-up run followed by five measured runs; the median is reported.
+
+The final scheduled database measured 7,458,955,264 bytes (6.947 GiB). It contained 4,647,889 service requests, 50,525 weather observations, 426 date rows, 2,556 daily fact rows, and 61,344 hourly fact rows. The five analytical queries had the following median execution times:
+
+| Analytical query | Median |
+|---|---:|
+| Daily request volume by borough | 19.939 ms |
+| Local-hour request profile | 70.558 ms |
+| Weekday and holiday profile | 2.036 ms |
+| Monthly request volume | 2.347 ms |
+| Snow-coded weather versus `SNOW OR ICE` request share | 8.757 ms |
+
+The query plans primarily scan the serving facts, perform dimension lookups using integer primary keys, and use temporary B-trees for grouping and ordering. The hourly profile uses the hourly fact's composite primary-key index.
+
+#### Source-table growth projection
+
+The largest source fact table, `service_requests`, contained 4,647,889 rows. A 100x row-count target is 464,788,900 rows, requiring 460,141,011 additional rows.
+
+Scheduled M5 LOAD logs contained 16 positive insertion days. The median was 11,956 inserted source rows/day and the mean was 13,360.4. At those observed rates, the additional rows correspond to approximately 105.4 years at the median rate or 94.3 years at the mean rate. This is an arithmetic capacity projection, not a forecast of future source growth.
+
+SQLite `dbstat` reported 4,900,052,992 bytes for the `service_requests` table B-tree at the measured snapshot. A simple 100x row-and-space extrapolation is approximately 456.4 GiB for that table alone. This excludes its indexes, other tables, and any changes in average row size. A similarly linear extrapolation of the complete 6.947 GiB database file would be about 694.7 GiB; it is a rough scale comparison, not a disk-use forecast.
+
+For comparison, the dense hourly serving grain adds 144 rows per additional local date (six borough members x 24 clock-hour buckets). Its current 61,344 rows would reach a 100x row-count target of 6,134,400 after approximately 42,174 additional dates. This is also a grain-based projection, not a disk-growth estimate.
+
+#### Date-range index experiment
+
+A candidate `fact_borough_day(date_key)` index was tested on a temporary database copy for the 30-day period 2026-11-11 through 2026-12-10, before the final scheduled ingestion.
+
+| Measurement | Before index | After index |
+|---|---:|---:|
+| Query median | 0.743 ms | 0.242 ms |
+| Query plan for fact table | Full scan | Indexed search |
+| Result rows | 180 | 180 |
+
+The candidate index reduced the measured median by 67.4% (0.501 ms). It required 36,864 bytes and took 0.048580 seconds to build. The experiment did not modify the production database.
+
+The candidate index was not added to the production schema. The absolute saving was below one millisecond for the 2,550-row daily fact in that experiment, while full-range analytical queries were already fast on that snapshot. The production design therefore retains its fact primary-key indexes without a workload-specific secondary index. Reassess this decision if short-window queries become a material workload or the serving facts grow substantially.
+
+The experiment source is `scripts/m6_scale_index_experiment.py`; its retained output is `docs/evidence/m6_index_scale_experiment.txt`. The output predates later safety changes to the script. Its separate logical 100x source-table scan was attempted but did not complete, so no measured 100x execution time is claimed.
+
+The detailed measurements and index experiment are retained in `docs/evidence/m6_measurements.txt` and `docs/evidence/m6_index_scale_experiment.txt`.
+
+### 16.6 Evidence and Design Documentation
+
+The following files retain the M6 implementation and test evidence under `docs/evidence/`:
+
+- `m6_pipeline_build.txt`
+- `m6_final_pipeline_run.txt`
+- `m6_serving_hash_before.txt`
+- `m6_serving_rebuild.txt`
+- `m6_serving_hash_after.txt`
+- `m6_serving_hash_final.txt`
+- `m6_serving_reproducibility.txt`
+- `m6_measurements.txt`
+- `m6_index_scale_experiment.txt`
+- `m6_failure_drills.txt`
+- `m6_final_validation.txt`
+- `m6_final_monitor.txt`
+- `m6_interrupted_run_8133474a.txt` (archived interrupted run; not final success evidence)
+- `m6_raw_borough_history_audit.txt`
+- `m6_raw_borough_history_detail.txt`
+- `m6_borough_history_detail.py`
+- `m6_dst_behavior_audit.txt`
+- `hash_serving_tables.py`
+
+The detailed design rationale, grain definitions, query rules, Type 1/Type 2 decisions, coverage handling, physical measurements, validation results, and analytical limitations are documented in [`docs/design.md`](docs/design.md).
+
+**Status: M6 - Serving layer implementation, pipeline integration, reproducibility checks, physical measurements, and failure drills complete.**

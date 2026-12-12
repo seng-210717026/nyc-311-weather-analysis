@@ -1,0 +1,235 @@
+==========================================
+M5 PIPELINE: scheduled
+Started: 2026-12-12T22:30:03+03:00
+==========================================
+
+M6 PIPELINE
+============================================================
+Run ID: d0750ec3
+Run time (UTC): 2026-12-12T19:30:03.624280Z
+Mode: full ingestion
+
+Starting src/ingest.py
+Timeout: 14,400 seconds
+M5 source ingestion orchestration
+=================================
+Shared pipeline run time: 2026-12-12T19:30:03.624280Z
+
+Starting Open-Meteo weather: src/ingest_weather.py
+
+Open-Meteo full weather refresh
+Run time (UTC): 2026-12-12T19:30:03.624280+00:00
+Required data start date: 2025-10-12
+API request start date (boundary buffer): 2025-10-11
+End date: 2026-12-06
+Finalization lag: 6 days
+Timezone: America/New_York
+Locations: 5
+Hourly variables: temperature_2m, relative_humidity_2m, precipitation, weather_code, wind_speed_10m, wind_direction_10m, cloud_cover
+Raw response saved: data/raw/weather/20261212T193003Z_weather_unix.json
+
+Weather response validation
+Bronx: 10,105 hourly rows; 2025-10-12T00:00:00-04:00 to 2026-12-06T23:00:00-05:00
+Brooklyn: 10,105 hourly rows; 2025-10-12T00:00:00-04:00 to 2026-12-06T23:00:00-05:00
+Manhattan: 10,105 hourly rows; 2025-10-12T00:00:00-04:00 to 2026-12-06T23:00:00-05:00
+Queens: 10,105 hourly rows; 2025-10-12T00:00:00-04:00 to 2026-12-06T23:00:00-05:00
+Staten Island: 10,105 hourly rows; 2025-10-12T00:00:00-04:00 to 2026-12-06T23:00:00-05:00
+
+Open-Meteo ingestion completed successfully.
+The complete weather snapshot is ready for the database loader.
+Open-Meteo weather: SUCCESS
+
+Starting NYC 311: src/ingest_nyc311.py
+
+NYC 311 incremental ingestion
+Start date: 2025-10-12
+Window start: 2026-12-10T19:30:03.451798Z
+Run time: 2026-12-12T19:30:03.624280Z
+Overlap: 24 hours
+Page size: 20000
+Catch-up limit: 1,500,000
+Page 1: 20,000 records; total this run=20,000; saved=data/raw/nyc311/20261212T193003_624280Z_offset_0.json
+Page 2: 20,000 records; total this run=40,000; saved=data/raw/nyc311/20261212T193003_624280Z_offset_20000.json
+Page 3: 20,000 records; total this run=60,000; saved=data/raw/nyc311/20261212T193003_624280Z_offset_40000.json
+Page 4: 20,000 records; total this run=80,000; saved=data/raw/nyc311/20261212T193003_624280Z_offset_60000.json
+Page 5: 20,000 records; total this run=100,000; saved=data/raw/nyc311/20261212T193003_624280Z_offset_80000.json
+Page 6: 20,000 records; total this run=120,000; saved=data/raw/nyc311/20261212T193003_624280Z_offset_100000.json
+Page 7: 8,139 records; total this run=128,139; saved=data/raw/nyc311/20261212T193003_624280Z_offset_120000.json
+
+NYC 311 ingestion completed successfully.
+Records saved this run: 128,139
+Pages saved: 7
+New successful watermark: 2026-12-12T19:30:03.624280Z
+NYC 311: SUCCESS
+
+Both data sources were retrieved successfully.
+src/ingest.py: SUCCESS
+
+Starting src/load.py
+Timeout: 14,400 seconds
+
+========== DATA LOAD SUMMARY ==========
+Database: /home/seymanur/projects/nyc-311-weather-analysis/data/nyc311_weather.db
+New fact rows this run: 11,627
+PIPELINE_ROWS_ADDED=11627
+NYC JSON files discovered: 677
+NYC JSON files read: 677
+NYC records seen: 12,033,806
+Empty NYC pages: 0
+Valid service request UPSERT attempts: 12,033,806
+Quarantine candidates: 0
+Weather source files read: 1
+Weather source: weather/20261212T193003Z_weather_unix.json
+Weather retrieval timestamp: 2026-12-12T19:30:03.000000Z
+Weather observation UPSERT attempts: 50,525
+
+Table counts (before -> after; net new rows):
+  agencies: 16 -> 16 (+0)
+  boroughs: 6 -> 6 (+0)
+  complaint_types: 195 -> 196 (+1)
+  request_statuses: 7 -> 7 (+0)
+  submission_channels: 5 -> 5 (+0)
+  weather_locations: 5 -> 5 (+0)
+  service_requests: 4,636,382 -> 4,647,889 (+11,507)
+  weather_observations: 50,405 -> 50,525 (+120)
+  quarantine_records: 0 -> 0 (+0)
+
+New entity counts:
+  agencies: 0
+  boroughs: 0
+  complaint_types: 1
+  request_statuses: 0
+  submission_channels: 0
+  weather_locations: 0
+
+Timestamp status counts:
+  created_date: normalized=12,030,822, ambiguous_local_time=2,983, nonexistent_local_time=1
+  closed_date: normalized=10,789,116, ambiguous_local_time=963, nonexistent_local_time=12, missing=1,243,715
+  due_date: normalized=38,292, missing=11,995,514
+  resolution_action_updated_date: normalized=11,524,059, ambiguous_local_time=941, nonexistent_local_time=20, missing=508,786
+
+Transformations:
+  Numeric source strings converted: 47,577,289
+  Empty strings converted to NULL: 0
+  Missing location objects preserved as NULL: 139,740
+
+Foreign-key check: PASS
+Transaction committed successfully.
+========== END OF LOAD SUMMARY ==========
+src/load.py: SUCCESS
+
+Starting src/clean.py
+Timeout: 14,400 seconds
+Service requests processed: 500,000
+Service requests processed: 1,000,000
+Service requests processed: 1,500,000
+Service requests processed: 2,000,000
+Service requests processed: 2,500,000
+Service requests processed: 3,000,000
+Service requests processed: 3,500,000
+Service requests processed: 4,000,000
+Service requests processed: 4,500,000
+
+M3 CLEANING COMPLETED
+Service requests: 4,647,889
+Weather observations: 50,525
+Mapping rows loaded: category=0, identity=0
+Unmatched mapping entries: category=0, identity=0
+
+FLAG COUNTS
+service_requests_clean.closed_at_utc_flag: ambiguous_local_time=883, invalid_before_created=1,833, missing_not_reported=220,142, nonexistent_local_time=12, ok=4,425,019
+service_requests_clean.created_at_utc_flag: ambiguous_local_time=1,708, nonexistent_local_time=1, ok=4,646,180
+service_requests_clean.due_at_utc_flag: missing_not_reported=4,630,745, ok=17,144
+service_requests_clean.latitude_flag: missing_not_reported=92,102, ok=4,555,787
+service_requests_clean.longitude_flag: missing_not_reported=92,102, ok=4,555,787
+service_requests_clean.resolution_action_updated_at_utc_flag: ambiguous_local_time=873, invalid_before_created=91,228, missing_not_reported=92,605, nonexistent_local_time=20, ok=4,463,163
+weather_observations_clean.cloud_cover_pct_flag: ok=50,525
+weather_observations_clean.precipitation_mm_flag: ok=49,954, unusual_high=571
+weather_observations_clean.relative_humidity_2m_pct_flag: ok=50,525
+weather_observations_clean.temperature_2m_c_flag: ok=50,525
+weather_observations_clean.weather_code_flag: ok=50,525
+weather_observations_clean.wind_direction_10m_degrees_flag: ok=50,525
+weather_observations_clean.wind_speed_10m_kmh_flag: ok=49,674, unusual_high=851
+
+Foreign key check: PASS
+Raw M2 tables were not modified.
+Transaction committed.
+src/clean.py: SUCCESS
+
+Starting src/build_serving.py
+Timeout: 14,400 seconds
+M6 SERVING BUILD COMPLETED
+dim_date: 426 rows
+dim_borough: 6 rows
+fact_borough_day: 2,556 rows
+fact_borough_hour: 61,344 rows
+Reconciled request rows: 4,647,889
+Reconciled weather observations: 50,525
+Foreign-key check: PASS
+Secondary indexes: none
+Transaction committed.
+src/build_serving.py: SUCCESS
+
+Starting src/validate_serving.py
+Timeout: 3,600 seconds
+M6 SERVING VALIDATION
+Database: /home/seymanur/projects/nyc-311-weather-analysis/data/nyc311_weather.db
+------------------------------------------------------------------------------
+[PASS] Request reconciliation: core=4,647,889; daily=4,647,889; hourly=4,647,889
+[PASS] Each request contributes exactly once at each serving grain: daily bucket mismatches=0; hourly bucket mismatches=0; examples=[]
+[PASS] Weather reconciliation and local-time bucket uniqueness: core=50,525; daily=50,525; hourly=50,525; daily bucket mismatches=0; hourly bucket mismatches=0; examples=[]
+[PASS] No fact or core record lacks a dimension/location row: fact day missing dimensions=0; fact hour missing dimensions=0; core requests missing borough/date dimension=0; core weather missing location/borough dimension=0
+[PASS] Date dimension is unique and contiguous: rows=426; expected contiguous dates=426; range=2025-10-12..2026-12-11; duplicate local dates=0
+[PASS] Additive parts reproduce a core weather mean: sample=BRONX 2025-10-12; core sum/count/mean=358.7/24/14.945833333333333; serving sum/count/mean=358.7/24/14.945833333333335
+[PASS] Circular wind-direction components reconcile to clean core: sample=BRONX 2025-10-12; core sin/cos/count=15.5426269829/17.4336275431/24; serving sin/cos/count=15.5426269829/17.4336275431/24; circular mean core/serving=41.718007 degrees/41.718007 degrees
+[PASS] Foreign-key integrity: PRAGMA foreign_key_check returned zero rows
+
+COVERAGE (WARN; not a STOP condition)
+  borough-day periods=2,556
+  is_valid_temperature_day: invalid periods=451
+  is_valid_relative_humidity_day: invalid periods=451
+  is_valid_precipitation_day: invalid periods=532
+  is_valid_precipitation_inclusive_day: invalid periods=451
+  is_valid_weather_code_day: invalid periods=451
+  is_valid_wind_speed_day: invalid periods=551
+  is_valid_wind_direction_day: invalid periods=451
+  is_valid_cloud_cover_day: invalid periods=451
+  boroughs without representative weather location=1
+  borough-day periods without expected weather coverage=426
+------------------------------------------------------------------------------
+SERVING VALIDATION PASSED: all STOP checks passed.
+src/validate_serving.py: SUCCESS
+
+Starting src/validate.py
+Timeout: 3,600 seconds
+M3 DATA QUALITY VALIDATION
+Database: /home/seymanur/projects/nyc-311-weather-analysis/data/nyc311_weather.db
+---------------------------------------------------------------------------
+[PASS] Pipeline load volume measurement: rows_added=11,627; typical median=55,941.0 from 7 prior successful positive load(s); spike threshold=559,410.0
+[PASS] Service-request row count: raw=4,647,889; clean=4,647,889; equal=True
+[PASS] Weather-observation row count: raw=50,525; clean=50,525; equal=True
+[PASS] Foreign-key integrity: PRAGMA foreign_key_check returned zero rows
+[PASS] Service-request cleaned values: timestamps, chronology, raw-to-clean values and coordinate ranges are valid
+[PASS] Weather cleaned values: weather domains, raw-to-clean values and borough-specific IQR flags are valid
+[PASS] Coordinate missingness by borough: all 5 named borough(s) are at or below 10% missing coordinates; UNSPECIFIED=93.28% (4,385/4,701 missing coordinates); excluded from the borough threshold because UNSPECIFIED has no representative weather point
+[PASS] Coverage freshness: BRONX=2026-12-11 (1 days old); BROOKLYN=2026-12-11 (1 days old); MANHATTAN=2026-12-11 (1 days old); QUEENS=2026-12-11 (1 days old); STATEN ISLAND=2026-12-11 (1 days old); UNSPECIFIED=2026-12-10 (2 days old)
+[INFO] Project-specific data limitations: UNSPECIFIED borough=4,701; unresolved creation UTC=1,709; missing due date=99.63% (4,630,745/4,647,889); expected source-data limitations, not a pipeline failure or a new regression; see docs/cleaning_report.md
+---------------------------------------------------------------------------
+VALIDATION PASSED: all STOP checks passed; WARN checks=0.
+src/validate.py: SUCCESS
+
+PIPELINE SUCCEEDED (run_id=d0750ec3)
+Pipeline exit code: 0
+Pipeline finished: 2026-12-12T23:39:22+03:00
+M5 PIPELINE MONITOR
+=================================================================
+Monitor time (UTC): 2026-12-12T20:39:23.050361+00:00
+-----------------------------------------------------------------
+[PASS] Last successful scheduled run: last successful scheduled run=2026-12-11T19:30:03.451798Z; age=25.2 hours
+[ALARM] Scheduled run gaps: scheduled-run gap=72.0 hours between 2026-12-06T19:30:02.768295+00:00 and 2026-12-09T19:30:02.237396+00:00; threshold=36 hours
+[PASS] Weather completeness: 5 boroughs × 168 UTC hours complete from 2026-11-30 through 2026-12-06
+[PASS] Weather freshness: latest observation age by borough is within 8 days; maximum=5.69 days
+-----------------------------------------------------------------
+MONITOR ALARM: 1 check(s) require attention.
+Monitor exit code: 1
+Finished: 2026-12-12T23:39:23+03:00
