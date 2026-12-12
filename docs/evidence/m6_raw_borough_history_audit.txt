@@ -1,0 +1,41 @@
+M6 RAW BOROUGH HISTORY AUDIT
+Raw NYC JSON files: 670
+Raw records scanned: 11,905,667
+Records missing unique_key: 0
+Distinct unique_key values: 4,636,382
+Distinct key/borough pairs: 4,636,442
+Keys with more than one borough value: 60
+Keys whose first and last observed borough differ: 57
+First UNSPECIFIED -> last named borough: 19
+First named borough -> last UNSPECIFIED: 0
+Multiple variants but same first/last borough: 3
+
+Examples of keys with multiple borough values:
+key=67216356; borough=BROOKLYN; first_file=20261011T123409_616565Z_offset_720000.json; last_file=20261011T123409_616565Z_offset_720000.json
+key=67216356; borough=MANHATTAN; first_file=20261122T135235_215640Z_offset_380000.json; last_file=20261122T135235_215640Z_offset_380000.json
+key=67663930; borough=BROOKLYN; first_file=20261011T123409_616565Z_offset_1140000.json; last_file=20261011T123409_616565Z_offset_1140000.json
+key=67663930; borough=MANHATTAN; first_file=20261122T135235_215640Z_offset_280000.json; last_file=20261122T135235_215640Z_offset_280000.json
+key=69754339; borough=UNSPECIFIED; first_file=20261011T161302_789888Z_offset_3045000.json; last_file=20261011T161302_789888Z_offset_3045000.json
+key=69754339; borough=STATEN ISLAND; first_file=20261122T135235_215640Z_offset_820000.json; last_file=20261211T193003_451798Z_offset_0.json
+key=69860282; borough=UNSPECIFIED; first_file=20261011T161302_789888Z_offset_3145000.json; last_file=20261011T161302_789888Z_offset_3145000.json
+key=69860282; borough=STATEN ISLAND; first_file=20261122T135235_215640Z_offset_840000.json; last_file=20261209T193002_237396Z_offset_360000.json
+key=69885912; borough=UNSPECIFIED; first_file=20261011T161302_789888Z_offset_3165000.json; last_file=20261011T161302_789888Z_offset_3165000.json
+key=69885912; borough=STATEN ISLAND; first_file=20261122T135235_215640Z_offset_840000.json; last_file=20261211T193003_451798Z_offset_0.json
+key=69914102; borough=UNSPECIFIED; first_file=20261011T161302_789888Z_offset_3185000.json; last_file=20261011T161302_789888Z_offset_3185000.json
+key=69914102; borough=STATEN ISLAND; first_file=20261122T135235_215640Z_offset_840000.json; last_file=20261211T193003_451798Z_offset_0.json
+key=70104988; borough=UNSPECIFIED; first_file=20261011T161302_789888Z_offset_3365000.json; last_file=20261011T161302_789888Z_offset_3365000.json
+key=70104988; borough=STATEN ISLAND; first_file=20261122T135235_215640Z_offset_980000.json; last_file=20261211T193003_451798Z_offset_0.json
+key=70121377; borough=UNSPECIFIED; first_file=20261011T161302_789888Z_offset_3385000.json; last_file=20261011T161302_789888Z_offset_3385000.json
+key=70121377; borough=STATEN ISLAND; first_file=20261122T135235_215640Z_offset_840000.json; last_file=20261209T193002_237396Z_offset_360000.json
+key=70121379; borough=UNSPECIFIED; first_file=20261011T161302_789888Z_offset_3385000.json; last_file=20261011T161302_789888Z_offset_3385000.json
+key=70121379; borough=STATEN ISLAND; first_file=20261122T135235_215640Z_offset_840000.json; last_file=20261129T193002_376301Z_offset_0.json
+key=70412648; borough=UNSPECIFIED; first_file=20261011T161302_789888Z_offset_3665000.json; last_file=20261011T161302_789888Z_offset_3665000.json
+key=70412648; borough=STATEN ISLAND; first_file=20261122T135235_215640Z_offset_840000.json; last_file=20261125T193002_681262Z_offset_0.json
+key=70452303; borough=UNSPECIFIED; first_file=20261011T161302_789888Z_offset_3705000.json; last_file=20261011T161302_789888Z_offset_3705000.json
+key=70452303; borough=STATEN ISLAND; first_file=20261122T135235_215640Z_offset_840000.json; last_file=20261209T193002_237396Z_offset_360000.json
+key=70706063; borough=UNSPECIFIED; first_file=20261011T161302_789888Z_offset_3945000.json; last_file=20261011T161302_789888Z_offset_3945000.json
+key=70706063; borough=STATEN ISLAND; first_file=20261122T135235_215640Z_offset_840000.json; last_file=20261125T193002_681262Z_offset_0.json
+
+Ordering note: first/last refer to lexicographically sorted raw filenames, used as a retrieval-order proxy. Multiple borough values for a key are definitive; first/last direction is not an event-time audit.
+
+Temporary audit database removed.

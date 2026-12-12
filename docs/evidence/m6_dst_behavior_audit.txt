@@ -1,0 +1,41 @@
+M6 DAYLIGHT-SAVING-TIME BEHAVIOR AUDIT
+
+Timestamp quality counts:
+- Normalized timestamps: 4,634,673
+- Ambiguous local timestamps: 1,708
+- Nonexistent local timestamps: 1
+- Total service requests: 4,636,382
+
+Ambiguous timestamp distribution:
+- 2025-11-02, local hour 01: 796 requests
+- 2026-11-01, local hour 01: 912 requests
+
+Fall-back serving buckets:
+For 2025-11-02, all five boroughs with representative weather
+locations had two expected and two observed weather observations
+in local hour 01.
+
+For 2026-11-01, all five boroughs with representative weather
+locations also had two expected and two observed observations
+in local hour 01.
+
+UNSPECIFIED had no representative weather location. On
+2026-11-01, its local-hour-01 bucket contained one request and
+zero expected or observed weather observations.
+
+Spring-forward serving bucket:
+On 2026-03-08, local hour 02 had zero expected and observed
+weather observations. Manhattan contained one request in that
+local-hour bucket. The request was retained without inventing
+a corresponding weather observation or UTC instant.
+
+Interpretation:
+The local-hour serving grain preserves request counts using
+New York wall-clock time. Ambiguous and nonexistent local
+timestamps do not have a unique valid UTC instant and therefore
+cannot participate in an exact UTC-hour weather match.
+
+The repeated autumn hour is represented by one local-hour
+bucket containing two weather observations. The missing spring
+hour is represented by a local-hour bucket with zero expected
+weather observations.

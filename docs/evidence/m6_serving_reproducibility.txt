@@ -1,0 +1,12 @@
+M6 SERVING REPRODUCIBILITY TEST
+
+The four serving tables were rebuilt twice using the same cleaned source data.
+
+SHA-256 comparisons confirmed identical table contents and row counts:
+
+- dim_date: 425 rows
+- dim_borough: 6 rows
+- fact_borough_day: 2,550 rows
+- fact_borough_hour: 61,200 rows
+
+PASS: All four serving tables were rebuilt deterministically.
