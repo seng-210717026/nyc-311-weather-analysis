@@ -1,0 +1,394 @@
+M6 REAL VALIDATOR FAILURE DRILLS
+Source database: /home/seymanur/projects/nyc-311-weather-analysis/data/nyc311_weather.db
+All injected mutations are applied only to a temporary database copy.
+Each validator failure drill restores its original values before continuing.
+
+CIRCULAR DIRECTION EDGE-CASE TEST
+359 and 1 degrees produce a mean at north.
+0 and 360 degrees produce identical components.
+Calculated 359/1 degree mean: 0.000000000000 degrees.
+RESULT: PASS
+Temporary test database: nyc311_weather_test.db (removed automatically after completion)
+
+TEMPORARY COPY SERVING BUILD
+The serving layer was rebuilt using the new circular wind-direction schema.
+dim_date: 425 rows
+dim_borough: 6 rows
+fact_borough_day: 2,550 rows
+fact_borough_hour: 61,200 rows
+RESULT: PASS
+Temporary test database: nyc311_weather_test.db (removed automatically after completion)
+
+BASELINE VALIDATION
+Exit code: 0
+M6 SERVING VALIDATION
+Database: /tmp/m6_failure_drills_g81v2qss/nyc311_weather_test.db
+------------------------------------------------------------------------------
+[PASS] Request reconciliation: core=4,636,382; daily=4,636,382; hourly=4,636,382
+[PASS] Each request contributes exactly once at each serving grain: daily bucket mismatches=0; hourly bucket mismatches=0; examples=[]
+[PASS] Weather reconciliation and local-time bucket uniqueness: core=50,405; daily=50,405; hourly=50,405; daily bucket mismatches=0; hourly bucket mismatches=0; examples=[]
+[PASS] No fact or core record lacks a dimension/location row: fact day missing dimensions=0; fact hour missing dimensions=0; core requests missing borough/date dimension=0; core weather missing location/borough dimension=0
+[PASS] Date dimension is unique and contiguous: rows=425; expected contiguous dates=425; range=2025-10-12..2026-12-10; duplicate local dates=0
+[PASS] Additive parts reproduce a core weather mean: sample=BRONX 2025-10-12; core sum/count/mean=358.7/24/14.945833333333333; serving sum/count/mean=358.7/24/14.945833333333335
+[PASS] Circular wind-direction components reconcile to clean core: sample=BRONX 2025-10-12; core sin/cos/count=15.5426269829/17.4336275431/24; serving sin/cos/count=15.5426269829/17.4336275431/24; circular mean core/serving=41.718007 degrees/41.718007 degrees
+[PASS] Foreign-key integrity: PRAGMA foreign_key_check returned zero rows
+
+COVERAGE (WARN; not a STOP condition)
+  borough-day periods=2,550
+  is_valid_temperature_day: invalid periods=450
+  is_valid_relative_humidity_day: invalid periods=450
+  is_valid_precipitation_day: invalid periods=531
+  is_valid_precipitation_inclusive_day: invalid periods=450
+  is_valid_weather_code_day: invalid periods=450
+  is_valid_wind_speed_day: invalid periods=550
+  is_valid_wind_direction_day: invalid periods=450
+  is_valid_cloud_cover_day: invalid periods=450
+  boroughs without representative weather location=1
+  borough-day periods without expected weather coverage=425
+------------------------------------------------------------------------------
+SERVING VALIDATION PASSED: all STOP checks passed.
+RESULT: PASS
+
+DRILL: Request total reconciliation
+Expected validator exit code: 1
+Actual validator exit code: 1
+Expected diagnostic markers: core=4,636,382; daily=4,636,383; hourly=4,636,382
+Validator output:
+M6 SERVING VALIDATION
+Database: /tmp/m6_failure_drills_g81v2qss/nyc311_weather_test.db
+------------------------------------------------------------------------------
+[STOP] Request reconciliation: core=4,636,382; daily=4,636,383; hourly=4,636,382
+[STOP] Each request contributes exactly once at each serving grain: daily bucket mismatches=1; hourly bucket mismatches=0; examples=[((1, '2025-10-12'), (3287, 0), (3288, 0))]
+[PASS] Weather reconciliation and local-time bucket uniqueness: core=50,405; daily=50,405; hourly=50,405; daily bucket mismatches=0; hourly bucket mismatches=0; examples=[]
+[PASS] No fact or core record lacks a dimension/location row: fact day missing dimensions=0; fact hour missing dimensions=0; core requests missing borough/date dimension=0; core weather missing location/borough dimension=0
+[PASS] Date dimension is unique and contiguous: rows=425; expected contiguous dates=425; range=2025-10-12..2026-12-10; duplicate local dates=0
+[PASS] Additive parts reproduce a core weather mean: sample=BRONX 2025-10-12; core sum/count/mean=358.7/24/14.945833333333333; serving sum/count/mean=358.7/24/14.945833333333335
+[PASS] Circular wind-direction components reconcile to clean core: sample=BRONX 2025-10-12; core sin/cos/count=15.5426269829/17.4336275431/24; serving sin/cos/count=15.5426269829/17.4336275431/24; circular mean core/serving=41.718007 degrees/41.718007 degrees
+[PASS] Foreign-key integrity: PRAGMA foreign_key_check returned zero rows
+
+COVERAGE (WARN; not a STOP condition)
+  borough-day periods=2,550
+  is_valid_temperature_day: invalid periods=450
+  is_valid_relative_humidity_day: invalid periods=450
+  is_valid_precipitation_day: invalid periods=531
+  is_valid_precipitation_inclusive_day: invalid periods=450
+  is_valid_weather_code_day: invalid periods=450
+  is_valid_wind_speed_day: invalid periods=550
+  is_valid_wind_direction_day: invalid periods=450
+  is_valid_cloud_cover_day: invalid periods=450
+  boroughs without representative weather location=1
+  borough-day periods without expected weather coverage=425
+------------------------------------------------------------------------------
+SERVING VALIDATION FAILED: 2 STOP check(s) failed.
+RESULT: PASS — corruption was detected and the original values were restored.
+
+DRILL: Daily request exactly-once allocation
+Expected validator exit code: 1
+Actual validator exit code: 1
+Expected diagnostic markers: daily bucket mismatches=2; hourly bucket mismatches=0
+Validator output:
+M6 SERVING VALIDATION
+Database: /tmp/m6_failure_drills_g81v2qss/nyc311_weather_test.db
+------------------------------------------------------------------------------
+[PASS] Request reconciliation: core=4,636,382; daily=4,636,382; hourly=4,636,382
+[STOP] Each request contributes exactly once at each serving grain: daily bucket mismatches=2; hourly bucket mismatches=0; examples=[((1, '2025-10-12'), (3287, 0), (3288, 0)), ((1, '2025-10-13'), (3805, 0), (3804, 0))]
+[PASS] Weather reconciliation and local-time bucket uniqueness: core=50,405; daily=50,405; hourly=50,405; daily bucket mismatches=0; hourly bucket mismatches=0; examples=[]
+[PASS] No fact or core record lacks a dimension/location row: fact day missing dimensions=0; fact hour missing dimensions=0; core requests missing borough/date dimension=0; core weather missing location/borough dimension=0
+[PASS] Date dimension is unique and contiguous: rows=425; expected contiguous dates=425; range=2025-10-12..2026-12-10; duplicate local dates=0
+[PASS] Additive parts reproduce a core weather mean: sample=BRONX 2025-10-12; core sum/count/mean=358.7/24/14.945833333333333; serving sum/count/mean=358.7/24/14.945833333333335
+[PASS] Circular wind-direction components reconcile to clean core: sample=BRONX 2025-10-12; core sin/cos/count=15.5426269829/17.4336275431/24; serving sin/cos/count=15.5426269829/17.4336275431/24; circular mean core/serving=41.718007 degrees/41.718007 degrees
+[PASS] Foreign-key integrity: PRAGMA foreign_key_check returned zero rows
+
+COVERAGE (WARN; not a STOP condition)
+  borough-day periods=2,550
+  is_valid_temperature_day: invalid periods=450
+  is_valid_relative_humidity_day: invalid periods=450
+  is_valid_precipitation_day: invalid periods=531
+  is_valid_precipitation_inclusive_day: invalid periods=450
+  is_valid_weather_code_day: invalid periods=450
+  is_valid_wind_speed_day: invalid periods=550
+  is_valid_wind_direction_day: invalid periods=450
+  is_valid_cloud_cover_day: invalid periods=450
+  boroughs without representative weather location=1
+  borough-day periods without expected weather coverage=425
+------------------------------------------------------------------------------
+SERVING VALIDATION FAILED: 1 STOP check(s) failed.
+RESULT: PASS — corruption was detected and the original values were restored.
+
+DRILL: Hourly request exactly-once allocation
+Expected validator exit code: 1
+Actual validator exit code: 1
+Expected diagnostic markers: daily bucket mismatches=0; hourly bucket mismatches=2
+Validator output:
+M6 SERVING VALIDATION
+Database: /tmp/m6_failure_drills_g81v2qss/nyc311_weather_test.db
+------------------------------------------------------------------------------
+[PASS] Request reconciliation: core=4,636,382; daily=4,636,382; hourly=4,636,382
+[STOP] Each request contributes exactly once at each serving grain: daily bucket mismatches=0; hourly bucket mismatches=2; examples=[((1, '2025-10-12', 0), (177, 0), (178, 0)), ((1, '2025-10-12', 1), (154, 0), (153, 0))]
+[PASS] Weather reconciliation and local-time bucket uniqueness: core=50,405; daily=50,405; hourly=50,405; daily bucket mismatches=0; hourly bucket mismatches=0; examples=[]
+[PASS] No fact or core record lacks a dimension/location row: fact day missing dimensions=0; fact hour missing dimensions=0; core requests missing borough/date dimension=0; core weather missing location/borough dimension=0
+[PASS] Date dimension is unique and contiguous: rows=425; expected contiguous dates=425; range=2025-10-12..2026-12-10; duplicate local dates=0
+[PASS] Additive parts reproduce a core weather mean: sample=BRONX 2025-10-12; core sum/count/mean=358.7/24/14.945833333333333; serving sum/count/mean=358.7/24/14.945833333333335
+[PASS] Circular wind-direction components reconcile to clean core: sample=BRONX 2025-10-12; core sin/cos/count=15.5426269829/17.4336275431/24; serving sin/cos/count=15.5426269829/17.4336275431/24; circular mean core/serving=41.718007 degrees/41.718007 degrees
+[PASS] Foreign-key integrity: PRAGMA foreign_key_check returned zero rows
+
+COVERAGE (WARN; not a STOP condition)
+  borough-day periods=2,550
+  is_valid_temperature_day: invalid periods=450
+  is_valid_relative_humidity_day: invalid periods=450
+  is_valid_precipitation_day: invalid periods=531
+  is_valid_precipitation_inclusive_day: invalid periods=450
+  is_valid_weather_code_day: invalid periods=450
+  is_valid_wind_speed_day: invalid periods=550
+  is_valid_wind_direction_day: invalid periods=450
+  is_valid_cloud_cover_day: invalid periods=450
+  boroughs without representative weather location=1
+  borough-day periods without expected weather coverage=425
+------------------------------------------------------------------------------
+SERVING VALIDATION FAILED: 1 STOP check(s) failed.
+RESULT: PASS — corruption was detected and the original values were restored.
+
+DRILL: Weather reconciliation
+Expected validator exit code: 1
+Actual validator exit code: 1
+Expected diagnostic markers: core=50,405; daily=50,406; hourly=50,405
+Validator output:
+M6 SERVING VALIDATION
+Database: /tmp/m6_failure_drills_g81v2qss/nyc311_weather_test.db
+------------------------------------------------------------------------------
+[PASS] Request reconciliation: core=4,636,382; daily=4,636,382; hourly=4,636,382
+[PASS] Each request contributes exactly once at each serving grain: daily bucket mismatches=0; hourly bucket mismatches=0; examples=[]
+[STOP] Weather reconciliation and local-time bucket uniqueness: core=50,405; daily=50,406; hourly=50,405; daily bucket mismatches=1; hourly bucket mismatches=0; examples=[((1, '2025-10-12'), 24, 25)]
+[PASS] No fact or core record lacks a dimension/location row: fact day missing dimensions=0; fact hour missing dimensions=0; core requests missing borough/date dimension=0; core weather missing location/borough dimension=0
+[PASS] Date dimension is unique and contiguous: rows=425; expected contiguous dates=425; range=2025-10-12..2026-12-10; duplicate local dates=0
+[PASS] Additive parts reproduce a core weather mean: sample=BRONX 2025-10-12; core sum/count/mean=358.7/24/14.945833333333333; serving sum/count/mean=358.7/24/14.945833333333335
+[PASS] Circular wind-direction components reconcile to clean core: sample=BRONX 2025-10-12; core sin/cos/count=15.5426269829/17.4336275431/24; serving sin/cos/count=15.5426269829/17.4336275431/24; circular mean core/serving=41.718007 degrees/41.718007 degrees
+[PASS] Foreign-key integrity: PRAGMA foreign_key_check returned zero rows
+
+COVERAGE (WARN; not a STOP condition)
+  borough-day periods=2,550
+  is_valid_temperature_day: invalid periods=450
+  is_valid_relative_humidity_day: invalid periods=450
+  is_valid_precipitation_day: invalid periods=531
+  is_valid_precipitation_inclusive_day: invalid periods=450
+  is_valid_weather_code_day: invalid periods=450
+  is_valid_wind_speed_day: invalid periods=550
+  is_valid_wind_direction_day: invalid periods=450
+  is_valid_cloud_cover_day: invalid periods=450
+  boroughs without representative weather location=1
+  borough-day periods without expected weather coverage=425
+------------------------------------------------------------------------------
+SERVING VALIDATION FAILED: 1 STOP check(s) failed.
+RESULT: PASS — corruption was detected and the original values were restored.
+
+DRILL: Dimension coverage
+Expected validator exit code: 1
+Actual validator exit code: 1
+Expected diagnostic markers: fact day missing dimensions=1
+Validator output:
+M6 SERVING VALIDATION
+Database: /tmp/m6_failure_drills_g81v2qss/nyc311_weather_test.db
+------------------------------------------------------------------------------
+[PASS] Request reconciliation: core=4,636,382; daily=4,636,382; hourly=4,636,382
+[STOP] Each request contributes exactly once at each serving grain: daily bucket mismatches=1; hourly bucket mismatches=0; examples=[((1, '2025-10-12'), (3287, 0), (0, 0))]
+[STOP] Weather reconciliation and local-time bucket uniqueness: core=50,405; daily=50,405; hourly=50,405; daily bucket mismatches=1; hourly bucket mismatches=0; examples=[((1, '2025-10-12'), 24, 0)]
+[STOP] No fact or core record lacks a dimension/location row: fact day missing dimensions=1; fact hour missing dimensions=0; core requests missing borough/date dimension=0; core weather missing location/borough dimension=0
+[PASS] Date dimension is unique and contiguous: rows=425; expected contiguous dates=425; range=2025-10-12..2026-12-10; duplicate local dates=0
+[PASS] Additive parts reproduce a core weather mean: sample=MANHATTAN 2025-10-12; core sum/count/mean=357/24/14.875; serving sum/count/mean=357/24/14.875
+[PASS] Circular wind-direction components reconcile to clean core: sample=MANHATTAN 2025-10-12; core sin/cos/count=15.1042583361/17.8443657014/24; serving sin/cos/count=15.1042583361/17.8443657014/24; circular mean core/serving=40.246049 degrees/40.246049 degrees
+[STOP] Foreign-key integrity: 1 violation(s); examples=[<sqlite3.Row object at 0x7412e2b96f50>]
+
+COVERAGE (WARN; not a STOP condition)
+  borough-day periods=2,550
+  is_valid_temperature_day: invalid periods=450
+  is_valid_relative_humidity_day: invalid periods=450
+  is_valid_precipitation_day: invalid periods=531
+  is_valid_precipitation_inclusive_day: invalid periods=450
+  is_valid_weather_code_day: invalid periods=450
+  is_valid_wind_speed_day: invalid periods=550
+  is_valid_wind_direction_day: invalid periods=450
+  is_valid_cloud_cover_day: invalid periods=450
+  boroughs without representative weather location=1
+  borough-day periods without expected weather coverage=425
+------------------------------------------------------------------------------
+SERVING VALIDATION FAILED: 4 STOP check(s) failed.
+RESULT: PASS — corruption was detected and the original values were restored.
+
+DRILL: Date dimension continuity
+Expected validator exit code: 1
+Actual validator exit code: 1
+Expected diagnostic markers: expected contiguous dates=
+Validator output:
+M6 SERVING VALIDATION
+Database: /tmp/m6_failure_drills_g81v2qss/nyc311_weather_test.db
+------------------------------------------------------------------------------
+[PASS] Request reconciliation: core=4,636,382; daily=4,636,382; hourly=4,636,382
+[STOP] Each request contributes exactly once at each serving grain: daily bucket mismatches=10; hourly bucket mismatches=28; examples=[((1, '2026-12-10'), (95, 0), (0, 0)), ((1, '2099-12-31'), (0, 0), (95, 0)), ((2, '2026-12-10'), (106, 0), (0, 0)), ((2, '2099-12-31'), (0, 0), (106, 0)), ((3, '2026-12-10'), (152, 0), (0, 0))]
+[PASS] Weather reconciliation and local-time bucket uniqueness: core=50,405; daily=50,405; hourly=50,405; daily bucket mismatches=0; hourly bucket mismatches=0; examples=[]
+[STOP] No fact or core record lacks a dimension/location row: fact day missing dimensions=0; fact hour missing dimensions=0; core requests missing borough/date dimension=488; core weather missing location/borough dimension=0
+[STOP] Date dimension is unique and contiguous: rows=425; expected contiguous dates=27109; range=2025-10-12..2099-12-31; duplicate local dates=0
+[PASS] Additive parts reproduce a core weather mean: sample=BRONX 2025-10-12; core sum/count/mean=358.7/24/14.945833333333333; serving sum/count/mean=358.7/24/14.945833333333335
+[PASS] Circular wind-direction components reconcile to clean core: sample=BRONX 2025-10-12; core sin/cos/count=15.5426269829/17.4336275431/24; serving sin/cos/count=15.5426269829/17.4336275431/24; circular mean core/serving=41.718007 degrees/41.718007 degrees
+[PASS] Foreign-key integrity: PRAGMA foreign_key_check returned zero rows
+
+COVERAGE (WARN; not a STOP condition)
+  borough-day periods=2,550
+  is_valid_temperature_day: invalid periods=450
+  is_valid_relative_humidity_day: invalid periods=450
+  is_valid_precipitation_day: invalid periods=531
+  is_valid_precipitation_inclusive_day: invalid periods=450
+  is_valid_weather_code_day: invalid periods=450
+  is_valid_wind_speed_day: invalid periods=550
+  is_valid_wind_direction_day: invalid periods=450
+  is_valid_cloud_cover_day: invalid periods=450
+  boroughs without representative weather location=1
+  borough-day periods without expected weather coverage=425
+------------------------------------------------------------------------------
+SERVING VALIDATION FAILED: 3 STOP check(s) failed.
+RESULT: PASS — corruption was detected and the original values were restored.
+
+DRILL: Additive temperature sum/count validation
+Expected validator exit code: 1
+Actual validator exit code: 1
+Expected diagnostic markers: core sum/count/mean=
+Validator output:
+M6 SERVING VALIDATION
+Database: /tmp/m6_failure_drills_g81v2qss/nyc311_weather_test.db
+------------------------------------------------------------------------------
+[PASS] Request reconciliation: core=4,636,382; daily=4,636,382; hourly=4,636,382
+[PASS] Each request contributes exactly once at each serving grain: daily bucket mismatches=0; hourly bucket mismatches=0; examples=[]
+[PASS] Weather reconciliation and local-time bucket uniqueness: core=50,405; daily=50,405; hourly=50,405; daily bucket mismatches=0; hourly bucket mismatches=0; examples=[]
+[PASS] No fact or core record lacks a dimension/location row: fact day missing dimensions=0; fact hour missing dimensions=0; core requests missing borough/date dimension=0; core weather missing location/borough dimension=0
+[PASS] Date dimension is unique and contiguous: rows=425; expected contiguous dates=425; range=2025-10-12..2026-12-10; duplicate local dates=0
+[STOP] Additive parts reproduce a core weather mean: sample=BRONX 2025-10-12; core sum/count/mean=358.7/24/14.945833333333333; serving sum/count/mean=365.825/24/15.242708333333335
+[PASS] Circular wind-direction components reconcile to clean core: sample=BRONX 2025-10-12; core sin/cos/count=15.5426269829/17.4336275431/24; serving sin/cos/count=15.5426269829/17.4336275431/24; circular mean core/serving=41.718007 degrees/41.718007 degrees
+[PASS] Foreign-key integrity: PRAGMA foreign_key_check returned zero rows
+
+COVERAGE (WARN; not a STOP condition)
+  borough-day periods=2,550
+  is_valid_temperature_day: invalid periods=450
+  is_valid_relative_humidity_day: invalid periods=450
+  is_valid_precipitation_day: invalid periods=531
+  is_valid_precipitation_inclusive_day: invalid periods=450
+  is_valid_weather_code_day: invalid periods=450
+  is_valid_wind_speed_day: invalid periods=550
+  is_valid_wind_direction_day: invalid periods=450
+  is_valid_cloud_cover_day: invalid periods=450
+  boroughs without representative weather location=1
+  borough-day periods without expected weather coverage=425
+------------------------------------------------------------------------------
+SERVING VALIDATION FAILED: 1 STOP check(s) failed.
+RESULT: PASS — corruption was detected and the original values were restored.
+
+DRILL: Circular wind-direction component validation
+Expected validator exit code: 1
+Actual validator exit code: 1
+Expected diagnostic markers: core sin/cos/count=
+Validator output:
+M6 SERVING VALIDATION
+Database: /tmp/m6_failure_drills_g81v2qss/nyc311_weather_test.db
+------------------------------------------------------------------------------
+[PASS] Request reconciliation: core=4,636,382; daily=4,636,382; hourly=4,636,382
+[PASS] Each request contributes exactly once at each serving grain: daily bucket mismatches=0; hourly bucket mismatches=0; examples=[]
+[PASS] Weather reconciliation and local-time bucket uniqueness: core=50,405; daily=50,405; hourly=50,405; daily bucket mismatches=0; hourly bucket mismatches=0; examples=[]
+[PASS] No fact or core record lacks a dimension/location row: fact day missing dimensions=0; fact hour missing dimensions=0; core requests missing borough/date dimension=0; core weather missing location/borough dimension=0
+[PASS] Date dimension is unique and contiguous: rows=425; expected contiguous dates=425; range=2025-10-12..2026-12-10; duplicate local dates=0
+[PASS] Additive parts reproduce a core weather mean: sample=BRONX 2025-10-12; core sum/count/mean=358.7/24/14.945833333333333; serving sum/count/mean=358.7/24/14.945833333333335
+[STOP] Circular wind-direction components reconcile to clean core: sample=BRONX 2025-10-12; core sin/cos/count=15.5426269829/17.4336275431/24; serving sin/cos/count=15.9176269829/17.4336275431/24; circular mean core/serving=41.718007 degrees/42.397379 degrees
+[PASS] Foreign-key integrity: PRAGMA foreign_key_check returned zero rows
+
+COVERAGE (WARN; not a STOP condition)
+  borough-day periods=2,550
+  is_valid_temperature_day: invalid periods=450
+  is_valid_relative_humidity_day: invalid periods=450
+  is_valid_precipitation_day: invalid periods=531
+  is_valid_precipitation_inclusive_day: invalid periods=450
+  is_valid_weather_code_day: invalid periods=450
+  is_valid_wind_speed_day: invalid periods=550
+  is_valid_wind_direction_day: invalid periods=450
+  is_valid_cloud_cover_day: invalid periods=450
+  boroughs without representative weather location=1
+  borough-day periods without expected weather coverage=425
+------------------------------------------------------------------------------
+SERVING VALIDATION FAILED: 1 STOP check(s) failed.
+RESULT: PASS — corruption was detected and the original values were restored.
+
+DRILL: Foreign-key integrity
+Expected validator exit code: 1
+Actual validator exit code: 1
+Expected diagnostic markers: violation(s)
+Validator output:
+M6 SERVING VALIDATION
+Database: /tmp/m6_failure_drills_g81v2qss/nyc311_weather_test.db
+------------------------------------------------------------------------------
+[PASS] Request reconciliation: core=4,636,382; daily=4,636,382; hourly=4,636,382
+[STOP] Each request contributes exactly once at each serving grain: daily bucket mismatches=0; hourly bucket mismatches=1; examples=[((1, '2025-10-12', 0), (177, 0), (0, 0))]
+[STOP] Weather reconciliation and local-time bucket uniqueness: core=50,405; daily=50,405; hourly=50,405; daily bucket mismatches=0; hourly bucket mismatches=1; examples=[((1, '2025-10-12', 0), 1, 0)]
+[STOP] No fact or core record lacks a dimension/location row: fact day missing dimensions=0; fact hour missing dimensions=1; core requests missing borough/date dimension=0; core weather missing location/borough dimension=0
+[PASS] Date dimension is unique and contiguous: rows=425; expected contiguous dates=425; range=2025-10-12..2026-12-10; duplicate local dates=0
+[PASS] Additive parts reproduce a core weather mean: sample=BRONX 2025-10-12; core sum/count/mean=358.7/24/14.945833333333333; serving sum/count/mean=358.7/24/14.945833333333335
+[PASS] Circular wind-direction components reconcile to clean core: sample=BRONX 2025-10-12; core sin/cos/count=15.5426269829/17.4336275431/24; serving sin/cos/count=15.5426269829/17.4336275431/24; circular mean core/serving=41.718007 degrees/41.718007 degrees
+[STOP] Foreign-key integrity: 1 violation(s); examples=[<sqlite3.Row object at 0x78578bd171c0>]
+
+COVERAGE (WARN; not a STOP condition)
+  borough-day periods=2,550
+  is_valid_temperature_day: invalid periods=450
+  is_valid_relative_humidity_day: invalid periods=450
+  is_valid_precipitation_day: invalid periods=531
+  is_valid_precipitation_inclusive_day: invalid periods=450
+  is_valid_weather_code_day: invalid periods=450
+  is_valid_wind_speed_day: invalid periods=550
+  is_valid_wind_direction_day: invalid periods=450
+  is_valid_cloud_cover_day: invalid periods=450
+  boroughs without representative weather location=1
+  borough-day periods without expected weather coverage=425
+------------------------------------------------------------------------------
+SERVING VALIDATION FAILED: 4 STOP check(s) failed.
+RESULT: PASS — corruption was detected and the original values were restored.
+
+DRILL: Duplicate fact_borough_hour primary key
+SQLite error: UNIQUE constraint failed: fact_borough_hour.borough_key, fact_borough_hour.date_key, fact_borough_hour.local_hour
+RESULT: PASS — SQLite rejected the duplicate row.
+
+FINAL BASELINE VALIDATION
+Exit code: 0
+M6 SERVING VALIDATION
+Database: /tmp/m6_failure_drills_g81v2qss/nyc311_weather_test.db
+------------------------------------------------------------------------------
+[PASS] Request reconciliation: core=4,636,382; daily=4,636,382; hourly=4,636,382
+[PASS] Each request contributes exactly once at each serving grain: daily bucket mismatches=0; hourly bucket mismatches=0; examples=[]
+[PASS] Weather reconciliation and local-time bucket uniqueness: core=50,405; daily=50,405; hourly=50,405; daily bucket mismatches=0; hourly bucket mismatches=0; examples=[]
+[PASS] No fact or core record lacks a dimension/location row: fact day missing dimensions=0; fact hour missing dimensions=0; core requests missing borough/date dimension=0; core weather missing location/borough dimension=0
+[PASS] Date dimension is unique and contiguous: rows=425; expected contiguous dates=425; range=2025-10-12..2026-12-10; duplicate local dates=0
+[PASS] Additive parts reproduce a core weather mean: sample=BRONX 2025-10-12; core sum/count/mean=358.7/24/14.945833333333333; serving sum/count/mean=358.7/24/14.945833333333335
+[PASS] Circular wind-direction components reconcile to clean core: sample=BRONX 2025-10-12; core sin/cos/count=15.5426269829/17.4336275431/24; serving sin/cos/count=15.5426269829/17.4336275431/24; circular mean core/serving=41.718007 degrees/41.718007 degrees
+[PASS] Foreign-key integrity: PRAGMA foreign_key_check returned zero rows
+
+COVERAGE (WARN; not a STOP condition)
+  borough-day periods=2,550
+  is_valid_temperature_day: invalid periods=450
+  is_valid_relative_humidity_day: invalid periods=450
+  is_valid_precipitation_day: invalid periods=531
+  is_valid_precipitation_inclusive_day: invalid periods=450
+  is_valid_weather_code_day: invalid periods=450
+  is_valid_wind_speed_day: invalid periods=550
+  is_valid_wind_direction_day: invalid periods=450
+  is_valid_cloud_cover_day: invalid periods=450
+  boroughs without representative weather location=1
+  borough-day periods without expected weather coverage=425
+------------------------------------------------------------------------------
+SERVING VALIDATION PASSED: all STOP checks passed.
+RESULT: PASS — all injected values were restored.
+
+DRILL: Serving build rollback
+Injected failure: immediately after dim_date creation.
+Comparison: SHA-256 over schema and ordered contents of all four serving tables.
+dim_date: rows=425; before_sha256=48c5c6d0b629d950dc5b0ead93cfb23d23390ef8a0682b0f889e7a7a197aee3a; after_sha256=48c5c6d0b629d950dc5b0ead93cfb23d23390ef8a0682b0f889e7a7a197aee3a
+dim_borough: rows=6; before_sha256=bedd3cab5b8aec3726def97a09d825efb53f4bb413a7c7cc68cc07470b81c4ed; after_sha256=bedd3cab5b8aec3726def97a09d825efb53f4bb413a7c7cc68cc07470b81c4ed
+fact_borough_day: rows=2,550; before_sha256=77c5450a7b5f2a9bdc2298bd42607d20dc21b4cc13969645e7703b693de46692; after_sha256=77c5450a7b5f2a9bdc2298bd42607d20dc21b4cc13969645e7703b693de46692
+fact_borough_hour: rows=61,200; before_sha256=6df09d16415bc193a1df95f1907a7f3dca400f501bcc18f667ad0be3859c99a4; after_sha256=6df09d16415bc193a1df95f1907a7f3dca400f501bcc18f667ad0be3859c99a4
+RESULT: PASS — all four serving tables were identical after rollback.
+
+OVERALL RESULT: PASS
+Production database was not modified.
+Temporary test database was removed.
