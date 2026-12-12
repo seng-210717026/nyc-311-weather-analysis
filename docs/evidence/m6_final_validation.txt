@@ -1,0 +1,27 @@
+M6 SERVING VALIDATION
+Database: /home/seymanur/projects/nyc-311-weather-analysis/data/nyc311_weather.db
+------------------------------------------------------------------------------
+[PASS] Request reconciliation: core=4,647,889; daily=4,647,889; hourly=4,647,889
+[PASS] Each request contributes exactly once at each serving grain: daily bucket mismatches=0; hourly bucket mismatches=0; examples=[]
+[PASS] Weather reconciliation and local-time bucket uniqueness: core=50,525; daily=50,525; hourly=50,525; daily bucket mismatches=0; hourly bucket mismatches=0; examples=[]
+[PASS] No fact or core record lacks a dimension/location row: fact day missing dimensions=0; fact hour missing dimensions=0; core requests missing borough/date dimension=0; core weather missing location/borough dimension=0
+[PASS] Date dimension is unique and contiguous: rows=426; expected contiguous dates=426; range=2025-10-12..2026-12-11; duplicate local dates=0
+[PASS] Additive parts reproduce a core weather mean: sample=BRONX 2025-10-12; core sum/count/mean=358.7/24/14.945833333333333; serving sum/count/mean=358.7/24/14.945833333333335
+[PASS] Circular wind-direction components reconcile to clean core: sample=BRONX 2025-10-12; core sin/cos/count=15.5426269829/17.4336275431/24; serving sin/cos/count=15.5426269829/17.4336275431/24; circular mean core/serving=41.718007 degrees/41.718007 degrees
+[PASS] Foreign-key integrity: PRAGMA foreign_key_check returned zero rows
+
+COVERAGE (WARN; not a STOP condition)
+  borough-day periods=2,556
+  is_valid_temperature_day: invalid periods=451
+  is_valid_relative_humidity_day: invalid periods=451
+  is_valid_precipitation_day: invalid periods=532
+  is_valid_precipitation_inclusive_day: invalid periods=451
+  is_valid_weather_code_day: invalid periods=451
+  is_valid_wind_speed_day: invalid periods=551
+  is_valid_wind_direction_day: invalid periods=451
+  is_valid_cloud_cover_day: invalid periods=451
+  boroughs without representative weather location=1
+  borough-day periods without expected weather coverage=426
+------------------------------------------------------------------------------
+SERVING VALIDATION PASSED: all STOP checks passed.
+src/validate_serving.py: SUCCESS

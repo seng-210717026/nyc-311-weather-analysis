@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the complete INGEST -> STORE -> CLEAN -> VALIDATE pipeline."""
+"""Run the complete pipeline, including M6 serving build and validation."""
 
 import argparse
 import os
@@ -24,6 +24,8 @@ STEP_TIMEOUTS_SECONDS = {
     "src/ingest.py": 4 * 60 * 60,
     "src/load.py": 4 * 60 * 60,
     "src/clean.py": 4 * 60 * 60,
+    "src/build_serving.py": 4 * 60 * 60,
+    "src/validate_serving.py": 60 * 60,
     "src/validate.py": 60 * 60,
 }
 
@@ -196,6 +198,14 @@ def build_steps(skip_ingest: bool, db_path: Path | None) -> list[tuple[str, list
 
     load_command = [sys.executable, "src/load.py"]
     clean_command = [sys.executable, "src/clean.py"]
+    build_serving_command = [
+        sys.executable,
+        "src/build_serving.py",
+    ]
+    validate_serving_command = [
+        sys.executable,
+        "src/validate_serving.py",
+    ]
     validate_command = [
         sys.executable,
         "src/validate.py",
@@ -205,11 +215,15 @@ def build_steps(skip_ingest: bool, db_path: Path | None) -> list[tuple[str, list
         database = str(db_path)
         load_command.extend(["--db-path", database])
         clean_command.extend(["--db", database])
+        build_serving_command.extend(["--db", database])
+        validate_serving_command.extend(["--db", database])
         validate_command.extend(["--db", database])
 
     steps.extend([
         ("src/load.py", load_command),
         ("src/clean.py", clean_command),
+        ("src/build_serving.py", build_serving_command),
+        ("src/validate_serving.py", validate_serving_command),
         ("src/validate.py", validate_command),
     ])
 
@@ -410,7 +424,7 @@ def main(argv: list[str] | None = None) -> int:
     global _PENDING_SIGNAL, _SPAWNING_PROCESS
 
     parser = argparse.ArgumentParser(
-        description="Run ingest, load, clean, and validate as separate processes."
+        description="Run ingestion (unless skipped), load, clean, serving build, serving validation, and final validation as separate processes."
     )
     parser.add_argument(
         "--run-time",
@@ -426,7 +440,7 @@ def main(argv: list[str] | None = None) -> int:
         "--db",
         type=Path,
         default=None,
-        help="Optional database path for load, clean, and validate.",
+        help="Optional database path for load, clean, serving build, serving validation, and final validation.",
     )
 
     args = parser.parse_args(argv)
@@ -476,7 +490,7 @@ def main(argv: list[str] | None = None) -> int:
 
         steps = build_steps(args.skip_ingest, db_path)
 
-        print("\nM5 PIPELINE", flush=True)
+        print("\nM6 PIPELINE", flush=True)
         print("=" * 60, flush=True)
         print(f"Run ID: {run_id}", flush=True)
         print(f"Run time (UTC): {run_time}", flush=True)

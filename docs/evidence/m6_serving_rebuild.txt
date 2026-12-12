@@ -1,0 +1,11 @@
+M6 SERVING BUILD COMPLETED
+dim_date: 426 rows
+dim_borough: 6 rows
+fact_borough_day: 2,556 rows
+fact_borough_hour: 61,344 rows
+Reconciled request rows: 4,647,889
+Reconciled weather observations: 50,525
+Foreign-key check: PASS
+Secondary indexes: none
+Transaction committed.
+src/build_serving.py: SUCCESS
